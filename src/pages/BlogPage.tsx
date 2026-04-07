@@ -1,0 +1,248 @@
+import { useState, useEffect } from 'react';
+import { Search, Calendar, Clock, ChevronRight, Tag, BookOpen, AlertCircle, X } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import Header from '../components/layout/Header';
+import Footer from '../components/layout/Footer';
+import SEO from '../components/seo/SEO';
+import { BLOG_POSTS } from '../data/blog';
+
+const CATEGORIES = ['Todas', 'TDAH', 'Dislexia', 'Dicas para Pais', 'Desenvolvimento Cognitivo'];
+
+export default function BlogPage() {
+  const [activeTab, setActiveTab] = useState('Todas');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (location.state?.message) {
+      setMessage(location.state.message);
+      // Clear the state so it doesn't show again on refresh
+      navigate(location.pathname, { replace: true, state: {} });
+      
+      // Auto-hide after 5 seconds
+      const timer = setTimeout(() => setMessage(null), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [location, navigate]);
+
+  const filteredArticles = BLOG_POSTS.filter(article => {
+    if (activeTab === 'Todas') return true;
+    return article.category === activeTab;
+  });
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col font-sans text-slate-800">
+      <SEO 
+        title="Blog | Neuropsico Alerta" 
+        description="Artigos, dicas e novidades sobre neuropsicopedagogia, desenvolvimento infantil e aprendizagem."
+      />
+      <Header />
+      
+      {/* Page Header - Matching Hero Section Style */}
+      <div className="pt-28 pb-12 lg:pt-40 lg:pb-20 relative overflow-hidden">
+        {/* Background elements */}
+        <div className="absolute inset-0 bg-gradient-to-b from-cyan-50/50 to-white -z-10" />
+        <div className="w-[500px] h-[500px] bg-gradient-to-bl from-emerald-100 to-cyan-50 rounded-full blur-3xl absolute top-0 left-0 transform -translate-x-1/3 -translate-y-1/3 -z-10 opacity-60"></div>
+        
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center">
+          
+          {/* Toast Message */}
+          {message && (
+            <div className="mb-8 inline-flex items-center gap-3 px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl shadow-sm animate-fade-in text-sm sm:text-base text-left">
+              <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0" />
+              <span className="font-medium">{message}</span>
+              <button onClick={() => setMessage(null)} className="ml-2 text-amber-600 hover:text-amber-900 flex-shrink-0">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50 border border-blue-100 text-blue-600 text-sm font-medium mb-6">
+            <BookOpen className="w-4 h-4" />
+            <span>Conteúdo Educativo</span>
+          </div>
+          
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-800 mb-6">
+            Blog <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">NeuropsicoAlerta</span>
+          </h1>
+          <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto mb-10">
+            Artigos, dicas e novidades sobre neuropsicopedagogia, desenvolvimento infantil e aprendizagem.
+          </p>
+
+          {/* Horizontal Filter - Soft Pill Style */}
+          <div className="flex overflow-x-auto pb-4 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap sm:justify-center gap-2 sm:gap-3 hide-scrollbar">
+            {CATEGORIES.map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`px-5 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-bold transition-all transform hover:-translate-y-0.5 whitespace-nowrap flex-shrink-0 ${
+                  activeTab === tab 
+                    ? 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-white shadow-lg shadow-cyan-500/30' 
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <main className="flex-grow pb-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col lg:flex-row gap-12">
+            
+            {/* Main Content - Article Grid */}
+            <div className="flex-grow">
+              <div className="grid sm:grid-cols-2 gap-6 sm:gap-8">
+                {filteredArticles.map((article) => (
+                  <Link to={`/blog/${article.slug}`} key={article.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
+                    <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
+                      <img 
+                        src={article.image} 
+                        alt={article.title} 
+                        loading="lazy"
+                        className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-500 shadow-sm"
+                      />
+                      <div className="absolute top-6 left-6">
+                        <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 shadow-sm">
+                          {article.category}
+                        </span>
+                      </div>
+                    </div>
+                    
+                    <div className="p-5 sm:p-8 flex flex-col flex-grow">
+                      <h3 className="text-xl font-bold text-slate-800 mb-4 line-clamp-2 group-hover:text-cyan-600 transition-colors">
+                        {article.title}
+                      </h3>
+                      <p className="text-sm sm:text-base text-slate-600 mb-6 line-clamp-3 flex-grow">
+                        {article.summary}
+                      </p>
+                      
+                      <div className="mt-auto pt-6 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm text-slate-500 font-medium">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-4 h-4 text-cyan-500" />
+                          <span>{article.date}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-emerald-500" />
+                          <span>{article.readTime}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+              
+              {/* Pagination - Soft Style */}
+              <div className="mt-12 sm:mt-16 flex justify-center">
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <button aria-label="Página anterior" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors" disabled>
+                    <ChevronRight className="w-5 h-5 rotate-180" />
+                  </button>
+                  <button aria-label="Página 1" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold shadow-md">
+                    1
+                  </button>
+                  <button aria-label="Página 2" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition-colors">
+                    2
+                  </button>
+                  <button aria-label="Próxima página" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors">
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Sidebar (Right) - Soft Style */}
+            <aside className="w-full lg:w-80 flex-shrink-0 space-y-8">
+              {/* Search */}
+              <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm">
+                <h3 className="font-bold text-slate-800 mb-4 text-lg">Buscar no blog</h3>
+                <div className="relative">
+                  <input 
+                    type="text" 
+                    placeholder="Digite sua busca..." 
+                    className="w-full pl-12 pr-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 transition-colors text-sm"
+                  />
+                  <Search className="w-5 h-5 text-slate-400 absolute left-4 top-3.5" />
+                </div>
+              </div>
+
+              {/* Most Read Categories */}
+              <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm">
+                <h3 className="font-bold text-slate-800 mb-6 text-lg flex items-center gap-2">
+                  <Tag className="w-5 h-5 text-cyan-500" />
+                  Categorias mais lidas
+                </h3>
+                <ul className="space-y-4">
+                  {[
+                    { name: 'TDAH', count: 12 },
+                    { name: 'Dislexia', count: 8 },
+                    { name: 'Dicas para Pais', count: 15 },
+                    { name: 'Desenvolvimento Cognitivo', count: 10 },
+                    { name: 'Autismo', count: 7 }
+                  ].map((cat) => (
+                    <li key={cat.name}>
+                      <button className="w-full flex items-center justify-between group">
+                        <span className="text-slate-600 font-medium group-hover:text-cyan-600 transition-colors text-left">{cat.name}</span>
+                        <span className="text-xs font-bold bg-blue-50 text-blue-600 px-3 py-1 rounded-full group-hover:bg-cyan-100 transition-colors flex-shrink-0 ml-2">
+                          {cat.count}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Latest Articles */}
+              <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm">
+                <h3 className="font-bold text-slate-800 mb-6 text-lg">Últimos Artigos</h3>
+                <div className="space-y-6">
+                  {BLOG_POSTS.slice(0, 3).map((article) => (
+                    <Link to={`/blog/${article.slug}`} key={`latest-${article.id}`} className="flex gap-4 group cursor-pointer items-center">
+                      <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-slate-50 p-1.5">
+                        <img 
+                          src={article.image} 
+                          alt={article.title} 
+                          loading="lazy"
+                          className="w-full h-full object-cover rounded-xl group-hover:scale-110 transition-transform duration-500"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-center">
+                        <h4 className="text-sm font-bold text-slate-800 line-clamp-2 group-hover:text-cyan-600 transition-colors mb-1.5">
+                          {article.title}
+                        </h4>
+                        <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-emerald-500" />
+                          {article.date}
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+              
+              {/* Newsletter Banner - Soft Gradient */}
+              <div className="bg-gradient-to-br from-cyan-500 to-emerald-400 p-5 sm:p-8 rounded-3xl shadow-lg text-white text-center relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl transform translate-x-1/2 -translate-y-1/2"></div>
+                <h3 className="font-bold text-xl mb-3 relative z-10">Assine nossa Newsletter</h3>
+                <p className="text-cyan-50 text-sm mb-6 relative z-10">Receba dicas e novidades exclusivas sobre neuropsicopedagogia.</p>
+                <input 
+                  type="email" 
+                  placeholder="Seu melhor e-mail" 
+                  className="w-full px-5 py-3.5 rounded-2xl bg-white/20 border border-white/30 text-white placeholder:text-white/80 focus:outline-none focus:ring-2 focus:ring-white/50 mb-4 text-sm relative z-10"
+                />
+                <button className="w-full py-3.5 rounded-2xl bg-white text-cyan-600 font-bold hover:bg-slate-50 hover:shadow-lg transition-all transform hover:-translate-y-0.5 text-sm relative z-10">
+                  Inscrever-se
+                </button>
+              </div>
+            </aside>
+            
+          </div>
+        </div>
+      </main>
+      <Footer />
+    </div>
+  );
+}

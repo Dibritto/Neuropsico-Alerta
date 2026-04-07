@@ -1,0 +1,61 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { Suspense, lazy } from 'react';
+import { HelmetProvider } from 'react-helmet-async';
+import LandingPage from './pages/LandingPage';
+import ProtectedRoute from './components/auth/ProtectedRoute';
+import { CartProvider } from './contexts/CartContext';
+import CartDrawer from './components/cart/CartDrawer';
+
+// Lazy load pages to reduce initial bundle size
+const StorePage = lazy(() => import('./pages/StorePage'));
+const BlogPage = lazy(() => import('./pages/BlogPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const AdminLoginPage = lazy(() => import('./pages/AdminLoginPage'));
+const ProductDetailsPage = lazy(() => import('./pages/ProductDetailsPage'));
+const BlogPostPage = lazy(() => import('./pages/BlogPostPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
+
+// Loading fallback for Suspense
+const PageLoader = () => (
+  <div className="min-h-screen flex items-center justify-center bg-slate-50">
+    <div className="w-10 h-10 border-4 border-cyan-200 border-t-cyan-500 rounded-full animate-spin"></div>
+  </div>
+);
+
+export default function App() {
+  return (
+    <HelmetProvider>
+      <CartProvider>
+        <Router>
+          <CartDrawer />
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/loja" element={<StorePage />} />
+              <Route path="/loja/:id" element={<ProductDetailsPage />} />
+              <Route path="/carrinho" element={<CheckoutPage />} />
+              <Route path="/blog" element={<BlogPage />} />
+              <Route path="/blog/:slug" element={<BlogPostPage />} />
+              <Route path="/admin/login" element={<AdminLoginPage />} />
+              <Route 
+                path="/admin" 
+                element={
+                  <ProtectedRoute>
+                    <AdminPage />
+                  </ProtectedRoute>
+                } 
+              />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
+        </Router>
+      </CartProvider>
+    </HelmetProvider>
+  );
+}
