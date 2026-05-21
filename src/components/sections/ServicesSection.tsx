@@ -50,12 +50,12 @@ export default function ServicesSection() {
     <section id="servicos" className="py-16 sm:py-20 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16">
-          <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-blue-50 border border-blue-100 text-blue-600 text-xs sm:text-sm font-medium mb-4 sm:mb-6">
+          <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-brand-50 border border-brand-100 text-brand-600 text-xs sm:text-sm font-medium mb-4 sm:mb-6">
             <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>Nossos Serviços</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-slate-800 mb-4 sm:mb-6">
-            Soluções especializadas para <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">cada necessidade</span>
+        <h2 className="section-title mb-4 sm:mb-6">
+            Soluções especializadas para <span className="text-accent-500">cada necessidade</span>
           </h2>
           <p className="text-base sm:text-lg text-slate-600">
             Oferecemos uma gama completa de serviços neuropsicopedagógicos com abordagem personalizada e baseada em evidências científicas.
@@ -64,34 +64,26 @@ export default function ServicesSection() {
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
           {services.map((service, index) => (
-            <div key={index} className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group">
-              <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center mb-4 sm:mb-6 
-                ${service.color === 'blue' ? 'bg-blue-50 text-blue-500' : 
-                  service.color === 'emerald' ? 'bg-emerald-50 text-emerald-500' : 
-                  service.color === 'cyan' ? 'bg-cyan-50 text-cyan-500' : 
-                  'bg-green-50 text-green-500'}`}>
+            <div key={index} className="card p-6 sm:p-8 group">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center mb-4 sm:mb-6 bg-brand-50 text-brand-600 group-hover:bg-brand-600 group-hover:text-white transition-all duration-300">
                 {service.icon}
               </div>
-              <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2 sm:mb-3">{service.title}</h3>
+              <h3 className="text-lg sm:text-xl font-bold text-slate-800 mb-2 sm:mb-3 group-hover:text-brand-600 transition-colors">{service.title}</h3>
               <p className="text-sm sm:text-base text-slate-600 mb-4 sm:mb-6 sm:min-h-[80px]">{service.description}</p>
               
               <ul className="space-y-2 sm:space-y-3 mb-6 sm:mb-8">
                 {service.features.map((feature, idx) => (
                   <li key={idx} className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm text-slate-600">
-                    <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0
-                      ${service.color === 'blue' ? 'bg-blue-500' : 
-                        service.color === 'emerald' ? 'bg-emerald-500' : 
-                        service.color === 'cyan' ? 'bg-cyan-500' : 
-                        'bg-green-500'}`} />
+                    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 bg-brand-400" />
                     {feature}
                   </li>
                 ))}
               </ul>
               
-              <button className={`w-full py-2.5 sm:py-3 rounded-xl font-medium transition-colors text-sm sm:text-base
+              <button className={`w-full py-2.5 sm:py-3 rounded-xl font-medium transition-all text-sm sm:text-base
                 ${index % 2 === 0 
-                  ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' 
-                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+                  ? 'bg-brand-50 text-brand-600 hover:bg-brand-600 hover:text-white' 
+                  : 'bg-white border border-slate-200 text-slate-700 hover:border-brand-600 hover:text-brand-600'}`}>
                 Saiba mais
               </button>
             </div>
@@ -103,7 +95,7 @@ export default function ServicesSection() {
           <p className="text-sm sm:text-base text-slate-600 mb-6 sm:mb-8 max-w-2xl mx-auto">
             Entre em contato conosco para discutir suas necessidades específicas. Oferecemos consultas personalizadas.
           </p>
-          <button className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-full bg-emerald-500 text-white font-medium hover:bg-emerald-600 transition-colors inline-flex items-center justify-center gap-2 text-sm sm:text-base">
+          <button className="w-full sm:w-auto btn-accent inline-flex items-center justify-center gap-2">
             <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
             Fale conosco
           </button>

@@ -16,7 +16,7 @@ export default function CheckoutPage() {
   const [pixData, setPixData] = useState<PaymentResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const handlePayment = async (method: 'pix' | 'card') => {
+  const handlePayment = async () => {
     const form = document.getElementById('checkout-form') as HTMLFormElement;
     if (!form.checkValidity()) {
       form.reportValidity();
@@ -31,38 +31,27 @@ export default function CheckoutPage() {
       phone: formData.get('phone') as string,
     };
 
-    if (method === 'pix') {
-      setIsSubmittingPix(true);
-      try {
-        const response = await pagSeguroService.createPixPayment(cartTotal, customer);
-        setPixData(response);
-        setOrderStatus('awaiting_pix');
-      } catch (error) {
-        console.error(error);
-        alert('Erro ao gerar PIX. Tente novamente.');
-      } finally {
-        setIsSubmittingPix(false);
-      }
-    } else {
-      setIsSubmittingCard(true);
-      try {
-        // Simula a chamada para criar a sessão do PagSeguro
-        await pagSeguroService.createCardCheckout(cartTotal, customer, items);
-        
-        // Simula a abertura do lightbox do PagSeguro e o retorno de sucesso
+    setIsSubmittingCard(true); // Usamos o estado de card para mostrar o loading geral
+    try {
+      // Chama o backend que gera o link do PagSeguro
+      const response = await pagSeguroService.createCheckout(items, customer);
+      
+      if (response.success && response.checkoutUrl) {
         setOrderStatus('processing_card');
         
+        // Redireciona para o PagSeguro após um breve delay para o usuário ver o feedback
         setTimeout(() => {
-          setOrderStatus('success');
-          clearCart();
-        }, 3000); // Simula o tempo que o usuário leva preenchendo o cartão no lightbox
-        
-      } catch (error) {
-        console.error(error);
-        alert('Erro ao processar cartão. Tente novamente.');
-      } finally {
-        setIsSubmittingCard(false);
+          window.location.href = response.checkoutUrl!;
+        }, 1500);
+      } else {
+        alert(response.error || 'Erro ao gerar checkout. Verifique os dados e tente novamente.');
       }
+      
+    } catch (error) {
+      console.error(error);
+      alert('Erro inesperado ao processar pagamento.');
+    } finally {
+      setIsSubmittingCard(false);
     }
   };
 
@@ -144,11 +133,17 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            <button 
-              onClick={simulatePixPaid}
-              className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-cyan-500 to-emerald-400 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all text-sm sm:text-base"
+            <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 text-left mb-6">
+              <p className="text-xs sm:text-sm text-amber-700 font-medium">
+                Após confirmar o pagamento no seu banco, aguarde alguns instantes. Você receberá uma confirmação por e-mail com o link de acesso aos seus produtos.
+              </p>
+            </div>
+
+            <button
+              onClick={() => { setOrderStatus('idle'); }}
+              className="w-full py-3 text-sm text-slate-500 hover:text-slate-700 transition-colors"
             >
-              Simular Pagamento Realizado
+              ← Voltar ao carrinho
             </button>
           </div>
         </main>
@@ -311,31 +306,21 @@ export default function CheckoutPage() {
                   <div className="space-y-3">
                     <button 
                       type="button"
-                      onClick={() => handlePayment('pix')}
-                      disabled={isSubmittingPix || isSubmittingCard}
+                      onClick={() => handlePayment()}
+                      disabled={isSubmittingCard}
                       className="w-full py-3.5 sm:py-4 bg-[#00B4D8] hover:bg-[#0096B4] text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 transition-all disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
-                    >
-                      {isSubmittingPix ? (
-                        <div className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      ) : (
-                        <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
-                      )}
-                      Pagar com PIX (Mais rápido)
-                    </button>
-                    
-                    <button 
-                      type="button"
-                      onClick={() => handlePayment('card')}
-                      disabled={isSubmittingPix || isSubmittingCard}
-                      className="w-full py-3.5 sm:py-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold shadow-lg shadow-slate-800/20 transition-all disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
                     >
                       {isSubmittingCard ? (
                         <div className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
                       )}
-                      Pagar com Cartão
+                      Pagar com PagSeguro (PIX ou Cartão)
                     </button>
+                    
+                    <p className="text-center text-[10px] sm:text-xs text-slate-400">
+                      Ao clicar, você será redirecionado para o ambiente seguro do PagSeguro para concluir seu pagamento.
+                    </p>
                   </div>
                 </div>
               </div>

@@ -4,15 +4,30 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { PRODUCTS } from '../data/products';
+import { Product } from '../data/products';
+import { apiService } from '../services/api';
 
 export default function StorePage() {
   const [activeTab, setActiveTab] = useState('Todos');
   const location = useLocation();
   const navigate = useNavigate();
   const [message, setMessage] = useState<string | null>(null);
+  const [productsData, setProductsData] = useState<Product[]>([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    // Busca inicial de Produtos
+    const loadProducts = async () => {
+      setIsLoading(true);
+      const response = await apiService.getProducts(pagination.page, 9); // 9 produtos por página
+      setProductsData(response.data || []);
+      setPagination(prev => ({ ...prev, totalPages: response.pagination?.totalPages || 1 }));
+      setIsLoading(false);
+    };
+    
+    loadProducts();
+
     if (location.state?.message) {
       setMessage(location.state.message);
       // Clear the state so it doesn't show again on refresh
@@ -22,9 +37,16 @@ export default function StorePage() {
       const timer = setTimeout(() => setMessage(null), 5000);
       return () => clearTimeout(timer);
     }
-  }, [location, navigate]);
+  }, [location, navigate, pagination.page]);
 
-  const filteredProducts = PRODUCTS.filter(product => {
+  const handlePageChange = (newPage: number) => {
+    if (newPage >= 1 && newPage <= pagination.totalPages) {
+      setPagination(prev => ({ ...prev, page: newPage }));
+      window.scrollTo(0, 0);
+    }
+  };
+
+  const filteredProducts = productsData.filter(product => {
     if (activeTab === 'Todos') return true;
     if (activeTab === 'E-books') return product.type === 'E-book';
     if (activeTab === 'Jogos') return product.type === 'Jogo';
@@ -42,8 +64,8 @@ export default function StorePage() {
       {/* Page Header - Matching Hero Section Style */}
       <div className="pt-28 pb-12 lg:pt-40 lg:pb-20 relative overflow-hidden">
         {/* Background elements */}
-        <div className="absolute inset-0 bg-gradient-to-b from-cyan-50/50 to-white -z-10" />
-        <div className="w-[500px] h-[500px] bg-gradient-to-tr from-cyan-100 to-emerald-50 rounded-full blur-3xl absolute top-0 right-0 transform translate-x-1/3 -translate-y-1/3 -z-10 opacity-60"></div>
+        <div className="absolute inset-0 bg-gradient-to-b from-brand-50/50 to-white -z-10" />
+        <div className="w-[500px] h-[500px] bg-brand-100 rounded-full blur-3xl absolute top-0 right-0 transform translate-x-1/3 -translate-y-1/3 -z-10 opacity-40"></div>
         
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative text-center">
           
@@ -58,13 +80,13 @@ export default function StorePage() {
             </div>
           )}
 
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50 border border-blue-100 text-blue-600 text-sm font-medium mb-6">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-brand-50 border border-brand-100 text-brand-600 text-sm font-medium mb-6">
             <ShoppingBag className="w-4 h-4" />
             <span>Materiais de Apoio</span>
           </div>
           
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-800 mb-6">
-            Loja <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">NeuropsicoAlerta</span>
+          <h1 className="section-title mb-6">
+            Loja <span className="text-accent-500">NeuropsicoAlerta</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto mb-10">
             Recursos especializados, jogos educativos e e-books criados para auxiliar no desenvolvimento cognitivo e emocional.
@@ -78,7 +100,7 @@ export default function StorePage() {
                 onClick={() => setActiveTab(tab)}
                 className={`px-5 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-bold transition-all transform hover:-translate-y-0.5 whitespace-nowrap flex-shrink-0 ${
                   activeTab === tab 
-                    ? 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-white shadow-lg shadow-cyan-500/30' 
+                    ? 'bg-brand-600 text-white shadow-lg shadow-brand-500/30' 
                     : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -93,9 +115,14 @@ export default function StorePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
           {/* Product Grid - Matching Services Section Style */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-            {filteredProducts.map((product) => (
-              <Link to={`/loja/${product.id}`} key={product.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
+          {isLoading ? (
+            <div className="flex justify-center items-center py-20">
+              <div className="w-10 h-10 border-4 border-brand-200 border-t-brand-600 rounded-full animate-spin"></div>
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+              {filteredProducts.map((product) => (
+                <Link to={`/loja/${product.id}`} key={product.id} className="card overflow-hidden group flex flex-col">
                 <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
                   <img 
                     src={product.image} 
@@ -106,8 +133,8 @@ export default function StorePage() {
                   <div className="absolute top-6 left-6 flex flex-col gap-2">
                     <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm ${
                       product.type === 'E-book' 
-                        ? 'bg-blue-50 text-blue-600 border border-blue-100' 
-                        : 'bg-emerald-50 text-emerald-600 border border-emerald-100'
+                        ? 'bg-brand-50 text-brand-600 border border-brand-100' 
+                        : 'bg-accent-50 text-accent-600 border border-accent-100'
                     }`}>
                       {product.type === 'E-book' ? <BookOpen className="w-3.5 h-3.5" /> : <Puzzle className="w-3.5 h-3.5" />}
                       {product.type}
@@ -124,7 +151,7 @@ export default function StorePage() {
                     ))}
                   </div>
                   
-                  <h3 className="text-xl font-bold text-slate-800 mb-3 line-clamp-2 group-hover:text-cyan-600 transition-colors">
+                  <h3 className="text-xl font-bold text-slate-800 mb-3 line-clamp-2 group-hover:text-brand-600 transition-colors">
                     {product.title}
                   </h3>
                   <p className="text-sm sm:text-base text-slate-600 mb-6 line-clamp-2 flex-grow">{product.description}</p>
@@ -133,7 +160,7 @@ export default function StorePage() {
                     <span className="text-xl sm:text-2xl font-extrabold text-slate-800">
                       {product.price}
                     </span>
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 group-hover:bg-blue-100 transition-colors">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-brand-50 flex items-center justify-center text-brand-600 group-hover:bg-brand-600 group-hover:text-white transition-colors">
                       <ChevronRight className="w-5 h-5" />
                     </div>
                   </div>
@@ -141,24 +168,47 @@ export default function StorePage() {
               </Link>
             ))}
           </div>
+          )}
           
           {/* Pagination - Soft Style */}
-          <div className="mt-12 sm:mt-16 flex justify-center">
-            <div className="flex items-center gap-2 sm:gap-3">
-              <button aria-label="Página anterior" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors" disabled>
-                <ChevronRight className="w-5 h-5 rotate-180" />
-              </button>
-              <button aria-label="Página 1" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold shadow-md">
-                1
-              </button>
-              <button aria-label="Página 2" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition-colors">
-                2
-              </button>
-              <button aria-label="Próxima página" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors">
-                <ChevronRight className="w-5 h-5" />
-              </button>
+          {pagination.totalPages > 1 && (
+            <div className="mt-12 sm:mt-16 flex justify-center">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <button 
+                  onClick={() => handlePageChange(pagination.page - 1)}
+                  disabled={pagination.page === 1}
+                  aria-label="Página anterior" 
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors disabled:opacity-50"
+                >
+                  <ChevronRight className="w-5 h-5 rotate-180" />
+                </button>
+                
+                {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map(p => (
+                  <button 
+                    key={p}
+                    onClick={() => handlePageChange(p)}
+                    aria-label={`Página ${p}`} 
+                    className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center font-bold transition-all ${
+                      pagination.page === p 
+                        ? 'bg-brand-600 text-white shadow-md' 
+                        : 'border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+
+                <button 
+                  onClick={() => handlePageChange(pagination.page + 1)}
+                  disabled={pagination.page === pagination.totalPages}
+                  aria-label="Próxima página" 
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
           
         </div>
       </main>

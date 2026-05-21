@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, User, ShieldAlert } from 'lucide-react';
+import { apiService } from '../services/api';
 
 export default function AdminLoginPage() {
   const [username, setUsername] = useState('');
@@ -8,13 +9,15 @@ export default function AdminLoginPage() {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (username === 'admin' && password === 'neuro2026') {
-      localStorage.setItem('admin_token', 'authenticated');
+    const token = await apiService.loginAdmin(username, password);
+
+    if (token) {
+      localStorage.setItem('admin_token', token);
       navigate('/admin');
     } else {
-      setError('Credenciais inválidas. Tente novamente.');
+      setError('Credenciais inválidas ou serviço temporariamente fora do ar. Tente novamente.');
     }
   };
 

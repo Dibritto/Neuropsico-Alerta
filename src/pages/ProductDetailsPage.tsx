@@ -3,30 +3,56 @@ import { Link, useParams, Navigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { PRODUCTS } from '../data/products';
+import { useState, useEffect } from 'react';
+import { Product } from '../data/products';
+import { apiService } from '../services/api';
 import { useCart } from '../contexts/CartContext';
 
 export default function ProductDetailsPage() {
   const { id } = useParams();
   const { addToCart } = useCart();
   
-  // Find the product by ID
-  const product = PRODUCTS.find(p => p.id.toString() === id);
+  const [productsData, setProductsData] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Redirect if not found
-  if (!product) {
+  useEffect(() => {
+    const loadProducts = async () => {
+      setIsLoading(true);
+      const response = await apiService.getProducts();
+      setProductsData(response.data || []);
+      setIsLoading(false);
+    };
+    loadProducts();
+  }, []);
+
+  // Find the product by ID
+  const product = productsData.find(p => p.id.toString() === id);
+
+  // Redirect if not found after loading
+  if (!isLoading && !product) {
     return <Navigate to="/loja" state={{ message: 'Produto não encontrado. Confira nossos outros materiais disponíveis.' }} replace />;
   }
 
+  if (isLoading || !product) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+        <Header />
+        <div className="flex-grow flex items-center justify-center">
+          <div className="w-10 h-10 border-4 border-cyan-200 border-t-cyan-500 rounded-full animate-spin"></div>
+        </div>
+      </div>
+    );
+  }
+
   // Get related products (same category, excluding current)
-  const relatedProducts = PRODUCTS
+  const relatedProducts = productsData
     .filter(p => p.category === product.category && p.id !== product.id)
     .slice(0, 3);
     
   // If not enough related products in the same category, just get some random ones
   const displayRelated = relatedProducts.length > 0 
     ? relatedProducts 
-    : PRODUCTS.filter(p => p.id !== product.id).slice(0, 3);
+    : productsData.filter(p => p.id !== product.id).slice(0, 3);
 
   // Use product benefits if available, otherwise fallback to defaults
   const benefits = product.benefits || [
