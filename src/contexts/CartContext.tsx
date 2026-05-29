@@ -68,8 +68,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const cartTotal = items.reduce((total, item) => {
     // Handle "Grátis" or other non-numeric strings
-    if (item.price.toLowerCase() === 'grátis') return total;
-    const priceStr = item.price.replace('R$', '').replace(/\./g, '').replace(',', '.').trim();
+    if (item.preco.toLowerCase() === 'grátis') return total;
+    const priceStr = item.preco.replace('R$', '').replace(/\./g, '').replace(',', '.').trim();
     const price = parseFloat(priceStr);
     return total + (isNaN(price) ? 0 : price * item.quantity);
   }, 0);

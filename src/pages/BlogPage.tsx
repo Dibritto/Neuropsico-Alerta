@@ -4,30 +4,21 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { BlogPost } from '../data/blog';
-import { apiService } from '../services/api';
+import { BLOG_POSTS, BlogPost } from '../data/blog';
+import { useSiteSettings } from '../contexts/SiteSettingsContext';
 
 const CATEGORIES = ['Todas', 'TDAH', 'Dislexia', 'Dicas para Pais', 'Desenvolvimento Cognitivo'];
 
 export default function BlogPage() {
+  const { siteSettings } = useSiteSettings();
   const [activeTab, setActiveTab] = useState('Todas');
   const location = useLocation();
   const navigate = useNavigate();
   const [message, setMessage] = useState<string | null>(null);
-  const [blogData, setBlogData] = useState<BlogPost[]>([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
-  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [posts, setPosts] = useState<BlogPost[]>(BLOG_POSTS);
 
   useEffect(() => {
-    const loadBlogData = async () => {
-      setIsLoading(true);
-      const response = await apiService.getBlogPosts(pagination.page, 6); // 6 posts por página
-      setBlogData(response.data || []);
-      setPagination(prev => ({ ...prev, totalPages: response.pagination?.totalPages || 1 }));
-      setIsLoading(false);
-    };
-    loadBlogData();
-
     if (location.state?.message) {
       setMessage(location.state.message);
       // Clear the state so it doesn't show again on refresh
@@ -37,24 +28,78 @@ export default function BlogPage() {
       const timer = setTimeout(() => setMessage(null), 5000);
       return () => clearTimeout(timer);
     }
-  }, [location, navigate, pagination.page]);
+  }, [location, navigate]);
 
-  const handlePageChange = (newPage: number) => {
-    if (newPage >= 1 && newPage <= pagination.totalPages) {
-      setPagination(prev => ({ ...prev, page: newPage }));
-      window.scrollTo(0, 0);
+  useEffect(() => {
+    async function fetchBlogPosts() {
+      // 1. Carregar do localStorage primeiro para carregamento instantâneo de artigos editados/novos
+      const savedBlog = localStorage.getItem('neuro_blog');
+      if (savedBlog) {
+        try {
+          const parsed = JSON.parse(savedBlog);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const mapped = parsed.map((item: any) => ({
+              id: item.id.toString(),
+              titulo: item.titulo,
+              slug: item.slug,
+              categoria: item.categoria,
+              data_publicacao: item.data_publicacao,
+              tempo_leitura: item.tempo_leitura,
+              imagem: item.imagem,
+              resumo: item.resumo,
+              autor_nome: item.autor_nome || 'Dra. Marina Silva',
+              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga'
+            }));
+            setPosts(mapped);
+          }
+        } catch (e) {
+          console.warn("Erro ao carregar blog do localStorage:", e);
+        }
+      }
+
+      // 2. Paridade em segundo plano com MySQL remoto se online
+      try {
+        const res = await fetch('/api/blog');
+        if (res.ok) {
+          const text = await res.text();
+          if (text.trim().startsWith('[')) {
+            const data = JSON.parse(text);
+            if (Array.isArray(data) && data.length > 0) {
+              localStorage.setItem('neuro_blog', JSON.stringify(data));
+              const mapped = data.map((item: any) => ({
+                id: item.id.toString(),
+                titulo: item.titulo,
+                slug: item.slug,
+                categoria: item.categoria,
+                data_publicacao: item.data_publicacao,
+                tempo_leitura: item.tempo_leitura,
+                imagem: item.imagem,
+                resumo: item.resumo,
+                autor_nome: item.autor_nome || 'Dra. Marina Silva',
+              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga'
+              }));
+              setPosts(mapped);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Falha remota ao carregar artigos, usando cache:', err);
+      }
     }
-  };
+    fetchBlogPosts();
+  }, []);
 
-  const filteredArticles = blogData.filter(article => {
-    if (activeTab === 'Todas') return true;
-    return article.category === activeTab;
+  const filteredArticles = posts.filter(article => {
+    const matchesCategory = activeTab === 'Todas' || article.categoria === activeTab;
+    const matchesSearch = article.titulo.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          article.resumo.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCategory && matchesSearch;
   });
 
   return (
     <div className="min-h-screen bg-white flex flex-col font-sans text-slate-800">
       <SEO 
-        title="Blog | Neuropsico Alerta" 
+        title={`Blog | ${siteSettings.nome_clinica || 'Neuropsico Alerta'}`} 
         description="Artigos, dicas e novidades sobre neuropsicopedagogia, desenvolvimento infantil e aprendizagem."
       />
       <Header />
@@ -84,7 +129,7 @@ export default function BlogPage() {
           </div>
           
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-slate-800 mb-6">
-            Blog <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">NeuropsicoAlerta</span>
+            Blog <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">{siteSettings.nome_clinica || 'Neuropsico Alerta'}</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto mb-10">
             Artigos, dicas e novidades sobre neuropsicopedagogia, desenvolvimento infantil e aprendizagem.
@@ -115,91 +160,63 @@ export default function BlogPage() {
             
             {/* Main Content - Article Grid */}
             <div className="flex-grow">
-              {isLoading ? (
-                <div className="flex justify-center items-center py-20">
-                  <div className="w-10 h-10 border-4 border-cyan-200 border-t-cyan-500 rounded-full animate-spin"></div>
-                </div>
-              ) : (
-                <div className="grid sm:grid-cols-2 gap-6 sm:gap-8">
-                  {filteredArticles.map((article) => (
-                    <Link to={`/blog/${article.slug}`} key={article.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
-                      <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
-                        <img 
-                          src={article.image} 
-                          alt={article.title} 
-                          loading="lazy"
-                          className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-500 shadow-sm"
-                        />
-                        <div className="absolute top-6 left-6">
-                          <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 shadow-sm">
-                            {article.category}
-                          </span>
-                        </div>
+              <div className="grid sm:grid-cols-2 gap-6 sm:gap-8">
+                {filteredArticles.map((article) => (
+                  <Link to={`/blog/${article.slug}`} key={article.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
+                    <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
+                      <img 
+                        src={article.imagem} 
+                        alt={article.titulo} 
+                        loading="lazy"
+                        className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-500 shadow-sm"
+                      />
+                      <div className="absolute top-6 left-6">
+                        <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 shadow-sm">
+                          {article.categoria}
+                        </span>
                       </div>
+                    </div>
+                    
+                    <div className="p-5 sm:p-8 flex flex-col flex-grow">
+                      <h3 className="text-xl font-bold text-slate-800 mb-4 line-clamp-2 group-hover:text-cyan-600 transition-colors">
+                        {article.titulo}
+                      </h3>
+                      <p className="text-sm sm:text-base text-slate-600 mb-6 line-clamp-3 flex-grow">
+                        {article.resumo}
+                      </p>
                       
-                      <div className="p-5 sm:p-8 flex flex-col flex-grow">
-                        <h3 className="text-xl font-bold text-slate-800 mb-4 line-clamp-2 group-hover:text-cyan-600 transition-colors">
-                          {article.title}
-                        </h3>
-                        <p className="text-sm sm:text-base text-slate-600 mb-6 line-clamp-3 flex-grow">
-                          {article.summary}
-                        </p>
-                        
-                        <div className="mt-auto pt-6 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm text-slate-500 font-medium">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-cyan-500" />
-                            <span>{article.date}</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Clock className="w-4 h-4 text-emerald-500" />
-                            <span>{article.readTime}</span>
-                          </div>
+                      <div className="mt-auto pt-6 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm text-slate-500 font-medium">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-4 h-4 text-cyan-500" />
+                          <span>{article.data_publicacao}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-emerald-500" />
+                          <span>{article.tempo_leitura}</span>
                         </div>
                       </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
+                    </div>
+                  </Link>
+                ))}
+              </div>
               
               {/* Pagination - Soft Style */}
-              {pagination.totalPages > 1 && (
-                <div className="mt-12 sm:mt-16 flex justify-center">
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    <button 
-                      onClick={() => handlePageChange(pagination.page - 1)}
-                      disabled={pagination.page === 1}
-                      aria-label="Página anterior" 
-                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors disabled:opacity-50"
-                    >
-                      <ChevronRight className="w-5 h-5 rotate-180" />
-                    </button>
-                    
-                    {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map(p => (
-                      <button 
-                        key={p}
-                        onClick={() => handlePageChange(p)}
-                        aria-label={`Página ${p}`} 
-                        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center font-bold transition-all ${
-                          pagination.page === p 
-                            ? 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-white shadow-md' 
-                            : 'border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-
-                    <button 
-                      onClick={() => handlePageChange(pagination.page + 1)}
-                      disabled={pagination.page === pagination.totalPages}
-                      aria-label="Próxima página" 
-                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"
-                    >
-                      <ChevronRight className="w-5 h-5" />
-                    </button>
-                  </div>
+              <div className="mt-12 sm:mt-16 flex justify-center">
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <button aria-label="Página anterior" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors" disabled>
+                    <ChevronRight className="w-5 h-5 rotate-180" />
+                  </button>
+                  <button aria-label="Página 1" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold shadow-md">
+                    1
+                  </button>
+                  <button aria-label="Página 2" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition-colors">
+                    2
+                  </button>
+                  <button aria-label="Próxima página" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors">
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Sidebar (Right) - Soft Style */}
@@ -211,6 +228,8 @@ export default function BlogPage() {
                   <input 
                     type="text" 
                     placeholder="Digite sua busca..." 
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-12 pr-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 transition-colors text-sm"
                   />
                   <Search className="w-5 h-5 text-slate-400 absolute left-4 top-3.5" />
@@ -247,23 +266,23 @@ export default function BlogPage() {
               <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm">
                 <h3 className="font-bold text-slate-800 mb-6 text-lg">Últimos Artigos</h3>
                 <div className="space-y-6">
-                  {blogData.slice(0, 3).map((article) => (
+                  {posts.slice(0, 3).map((article) => (
                     <Link to={`/blog/${article.slug}`} key={`latest-${article.id}`} className="flex gap-4 group cursor-pointer items-center">
                       <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-slate-50 p-1.5">
                         <img 
-                          src={article.image} 
-                          alt={article.title} 
+                          src={article.imagem} 
+                          alt={article.titulo} 
                           loading="lazy"
                           className="w-full h-full object-cover rounded-xl group-hover:scale-110 transition-transform duration-500"
                         />
                       </div>
                       <div className="flex flex-col justify-center">
                         <h4 className="text-sm font-bold text-slate-800 line-clamp-2 group-hover:text-cyan-600 transition-colors mb-1.5">
-                          {article.title}
+                          {article.titulo}
                         </h4>
                         <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
                           <Calendar className="w-3 h-3 text-emerald-500" />
-                          {article.date}
+                          {article.data_publicacao}
                         </span>
                       </div>
                     </Link>

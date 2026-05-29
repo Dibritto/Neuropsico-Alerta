@@ -58,11 +58,11 @@ export default function CartDrawer() {
               {items.map(item => (
                 <div key={item.id} className="flex gap-3 sm:gap-4">
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0">
-                    <img src={item.image} alt={item.title} className="w-full h-full object-cover" />
+                    <img src={item.imagem} alt={item.titulo} className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 flex flex-col min-w-0">
-                    <h3 className="text-xs sm:text-sm font-bold text-slate-800 line-clamp-2 mb-1">{item.title}</h3>
-                    <p className="text-emerald-600 font-bold text-xs sm:text-sm mb-2">{item.price}</p>
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-800 line-clamp-2 mb-1">{item.titulo}</h3>
+                    <p className="text-emerald-600 font-bold text-xs sm:text-sm mb-2">{item.preco}</p>
                     
                     <div className="flex items-center justify-between mt-auto flex-shrink-0">
                       <div className="flex items-center gap-2 sm:gap-3 bg-slate-50 rounded-lg p-1 border border-slate-100 flex-shrink-0">

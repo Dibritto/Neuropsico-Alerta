@@ -2,10 +2,12 @@ import { Link, useLocation } from 'react-router-dom';
 import { ShoppingBag, Calendar, Brain, FileText, ShoppingCart, Menu, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCart } from '../../contexts/CartContext';
+import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 
 export default function Header() {
   const location = useLocation();
   const { cartCount, setIsDrawerOpen } = useCart();
+  const { siteSettings } = useSiteSettings();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const scrollToSection = (id: string) => {
@@ -46,20 +48,20 @@ export default function Header() {
   return (
     <header className="fixed top-0 left-0 right-0 bg-white/80 backdrop-blur-md z-50 border-b border-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16 sm:h-20">
+        <div className="flex justify-between items-center h-14 sm:h-18 lg:h-20 transition-all duration-300 ease-in-out gap-2 sm:gap-8">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2" onClick={() => setIsMobileMenuOpen(false)}>
+          <Link to="/" className="flex items-center gap-2 flex-shrink-0" onClick={() => setIsMobileMenuOpen(false)}>
             <div className="bg-gradient-to-br from-cyan-500 to-emerald-400 p-1.5 sm:p-2 rounded-lg text-white">
               <Brain className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <h1 className="text-base sm:text-xl font-bold text-slate-800 leading-tight">Neuropsico Alerta</h1>
+              <h1 className="text-base sm:text-xl font-bold text-slate-800 leading-tight">{siteSettings.nome_clinica || 'Neuropsico Alerta'}</h1>
               <p className="text-[9px] sm:text-xs text-slate-500 font-medium">Neuropsicopedagogia</p>
             </div>
           </Link>
 
           {/* Navigation - Desktop */}
-          <nav className="hidden md:flex items-center gap-8">
+          <nav className="hidden lg:flex items-center gap-8 flex-shrink-0">
             <button onClick={() => scrollToSection('inicio')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Início</button>
             <button onClick={() => scrollToSection('servicos')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Serviços</button>
             <button onClick={() => scrollToSection('sobre')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Sobre</button>
@@ -67,12 +69,12 @@ export default function Header() {
           </nav>
 
           {/* Actions */}
-          <div className="flex items-center gap-1 sm:gap-4">
-            <Link to="/blog" className="hidden lg:flex items-center gap-2 text-emerald-600 font-medium hover:text-emerald-700 transition-colors px-4 py-2 rounded-full hover:bg-emerald-50">
+          <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+            <Link to="/blog" className="hidden md:flex items-center gap-2 text-emerald-600 font-medium hover:text-emerald-700 transition-colors px-3 py-2 rounded-full hover:bg-emerald-50 whitespace-nowrap">
               <FileText className="w-4 h-4" />
               <span>Blog</span>
             </Link>
-            <Link to="/loja" className="hidden lg:flex items-center gap-2 text-cyan-600 font-medium hover:text-cyan-700 transition-colors px-4 py-2 rounded-full hover:bg-cyan-50">
+            <Link to="/loja" className="hidden md:flex items-center gap-2 text-cyan-600 font-medium hover:text-cyan-700 transition-colors px-3 py-2 rounded-full hover:bg-cyan-50 whitespace-nowrap">
               <ShoppingBag className="w-4 h-4" />
               <span>Loja</span>
             </Link>
@@ -80,7 +82,7 @@ export default function Header() {
             {/* Cart Button */}
             <button 
               onClick={() => setIsDrawerOpen(true)}
-              className="relative p-2 text-slate-600 hover:text-cyan-600 transition-colors rounded-full hover:bg-slate-50"
+              className="relative p-2 text-slate-600 hover:text-cyan-600 transition-colors rounded-full hover:bg-slate-50 flex-shrink-0"
               aria-label="Carrinho"
             >
               <ShoppingCart className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -91,14 +93,18 @@ export default function Header() {
               )}
             </button>
 
-            <button onClick={() => scrollToSection('contato')} className="hidden lg:flex bg-gradient-to-r from-cyan-500 to-emerald-400 text-white px-6 py-2.5 rounded-full font-medium items-center gap-2 hover:shadow-lg hover:shadow-cyan-500/30 transition-all transform hover:-translate-y-0.5">
-              <Calendar className="w-4 h-4" />
-              <span>Agende sua Consulta</span>
+            <button 
+              onClick={() => scrollToSection('contato')} 
+              className="hidden sm:flex bg-gradient-to-r from-cyan-500 to-emerald-400 text-white px-4 lg:px-6 py-2 rounded-full font-medium items-center gap-2 hover:shadow-lg hover:shadow-cyan-500/30 transition-all transform hover:-translate-y-0.5 whitespace-nowrap flex-shrink-0 text-sm lg:text-base border-none outline-none"
+            >
+              <Calendar className="w-4 h-4 flex-shrink-0" />
+              <span>Agendar</span>
+              <span className="hidden lg:inline"> Consulta</span>
             </button>
 
             {/* Mobile Menu Toggle */}
             <button 
-              className="md:hidden p-2 text-slate-600 hover:text-cyan-600 transition-colors rounded-full hover:bg-slate-50"
+              className="lg:hidden p-2 text-slate-600 hover:text-cyan-600 transition-colors rounded-full hover:bg-slate-50 flex-shrink-0"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               aria-label="Menu"
             >
@@ -112,10 +118,10 @@ export default function Header() {
       {isMobileMenuOpen && (
         <>
           <div 
-            className="md:hidden fixed inset-0 top-16 sm:top-20 bg-slate-900/50 backdrop-blur-sm z-40 animate-fade-in" 
+            className="lg:hidden fixed inset-0 top-14 sm:top-18 bg-slate-900/50 backdrop-blur-sm z-40 animate-fade-in" 
             onClick={() => setIsMobileMenuOpen(false)} 
           />
-          <div className="md:hidden absolute top-16 sm:top-20 left-0 right-0 bg-white border-b border-slate-100 shadow-lg animate-fade-in max-h-[calc(100vh-4rem)] sm:max-h-[calc(100vh-5rem)] overflow-y-auto z-50">
+          <div className="lg:hidden absolute top-14 sm:top-18 left-0 right-0 bg-white border-b border-slate-100 shadow-lg animate-fade-in max-h-[calc(100vh-3.5rem)] sm:max-h-[calc(100vh-4.5rem)] overflow-y-auto z-50">
             <div className="flex flex-col p-4 gap-2">
             <button onClick={() => scrollToSection('inicio')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Início</button>
             <button onClick={() => scrollToSection('servicos')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Serviços</button>

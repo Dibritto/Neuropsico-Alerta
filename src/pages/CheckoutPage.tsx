@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Shield, CreditCard, ShoppingBag, Trash2, Plus, Minus, User, QrCode, Copy, Check } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Shield, CreditCard, ShoppingBag, Trash2, Plus, Minus, User, QrCode, Copy, Check, AlertCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
@@ -15,8 +15,11 @@ export default function CheckoutPage() {
   const [isSubmittingCard, setIsSubmittingCard] = useState(false);
   const [pixData, setPixData] = useState<PaymentResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const [customer, setCustomer] = useState<CustomerData | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handlePayment = async () => {
+  const handlePayment = async (method: 'pix' | 'card') => {
+    setErrorMessage(null);
     const form = document.getElementById('checkout-form') as HTMLFormElement;
     if (!form.checkValidity()) {
       form.reportValidity();
@@ -24,34 +27,62 @@ export default function CheckoutPage() {
     }
 
     const formData = new FormData(form);
-    const customer: CustomerData = {
+    const customerObj: CustomerData = {
       name: formData.get('name') as string,
       email: formData.get('email') as string,
       cpf: formData.get('cpf') as string,
       phone: formData.get('phone') as string,
     };
+    setCustomer(customerObj);
 
-    setIsSubmittingCard(true); // Usamos o estado de card para mostrar o loading geral
-    try {
-      // Chama o backend que gera o link do PagSeguro
-      const response = await pagSeguroService.createCheckout(items, customer);
-      
-      if (response.success && response.checkoutUrl) {
+    if (method === 'pix') {
+      setIsSubmittingPix(true);
+      try {
+        const response = await pagSeguroService.createPixPayment(cartTotal, customerObj);
+        setPixData(response);
+        setOrderStatus('awaiting_pix');
+      } catch (error) {
+        console.error(error);
+        setErrorMessage('Erro ao gerar PIX. Tente novamente ou contate o suporte.');
+      } finally {
+        setIsSubmittingPix(false);
+      }
+    } else {
+      setIsSubmittingCard(true);
+      try {
+        // Simula a chamada para criar a sessão do PagSeguro
+        await pagSeguroService.createCardCheckout(cartTotal, customerObj, items);
+        
+        // Simula a abertura do lightbox do PagSeguro e o retorno de sucesso
         setOrderStatus('processing_card');
         
-        // Redireciona para o PagSeguro após um breve delay para o usuário ver o feedback
-        setTimeout(() => {
-          window.location.href = response.checkoutUrl!;
-        }, 1500);
-      } else {
-        alert(response.error || 'Erro ao gerar checkout. Verifique os dados e tente novamente.');
+        setTimeout(async () => {
+          // Registrar a venda via cartão no backend
+          try {
+            await fetch('/api/sales', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                cliente_nome: customerObj.name,
+                cliente_email: customerObj.email,
+                produtos: items,
+                metodo_pagamento: 'Cartão'
+              })
+            });
+          } catch (apiErr) {
+            console.error("Erro ao registrar venda via Cartão:", apiErr);
+          }
+
+          setOrderStatus('success');
+          clearCart();
+        }, 3000); // Simula o tempo que o usuário leva preenchendo o cartão no lightbox
+        
+      } catch (error) {
+        console.error(error);
+        setErrorMessage('Erro ao processar cartão. Tente novamente.');
+      } finally {
+        setIsSubmittingCard(false);
       }
-      
-    } catch (error) {
-      console.error(error);
-      alert('Erro inesperado ao processar pagamento.');
-    } finally {
-      setIsSubmittingCard(false);
     }
   };
 
@@ -63,7 +94,23 @@ export default function CheckoutPage() {
     }
   };
 
-  const simulatePixPaid = () => {
+  const simulatePixPaid = async () => {
+    if (customer) {
+      try {
+        await fetch('/api/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cliente_nome: customer.name,
+            cliente_email: customer.email,
+            produtos: items,
+            metodo_pagamento: 'PIX'
+          })
+        });
+      } catch (apiErr) {
+        console.error("Erro ao registrar venda via PIX:", apiErr);
+      }
+    }
     setOrderStatus('success');
     clearCart();
   };
@@ -133,17 +180,11 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            <div className="bg-amber-50 border border-amber-100 rounded-xl p-4 text-left mb-6">
-              <p className="text-xs sm:text-sm text-amber-700 font-medium">
-                Após confirmar o pagamento no seu banco, aguarde alguns instantes. Você receberá uma confirmação por e-mail com o link de acesso aos seus produtos.
-              </p>
-            </div>
-
-            <button
-              onClick={() => { setOrderStatus('idle'); }}
-              className="w-full py-3 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+            <button 
+              onClick={simulatePixPaid}
+              className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-cyan-500 to-emerald-400 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all text-sm sm:text-base"
             >
-              ← Voltar ao carrinho
+              Simular Pagamento Realizado
             </button>
           </div>
         </main>
@@ -188,6 +229,13 @@ export default function CheckoutPage() {
           </div>
 
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-slate-800 mb-8 sm:mb-10">Finalizar Compra</h1>
+
+          {errorMessage && (
+            <div className="mb-8 p-4 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl flex items-center gap-3 animate-fade-in shadow-sm">
+              <AlertCircle className="w-5 h-5 flex-shrink-0" />
+              <p className="text-sm font-medium">{errorMessage}</p>
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div className="bg-white rounded-3xl p-6 sm:p-12 text-center shadow-sm border border-slate-100">
@@ -263,11 +311,11 @@ export default function CheckoutPage() {
                     {items.map(item => (
                       <div key={item.id} className="flex gap-3 sm:gap-4">
                         <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0">
-                          <img src={item.image} alt={item.title} className="w-full h-full object-cover" />
+                          <img src={item.imagem} alt={item.titulo} className="w-full h-full object-cover" />
                         </div>
                         <div className="flex-1">
-                          <h3 className="text-xs sm:text-sm font-bold text-slate-800 line-clamp-2 mb-1">{item.title}</h3>
-                          <p className="text-emerald-600 font-bold text-xs sm:text-sm mb-2">{item.price}</p>
+                          <h3 className="text-xs sm:text-sm font-bold text-slate-800 line-clamp-2 mb-1">{item.titulo}</h3>
+                          <p className="text-emerald-600 font-bold text-xs sm:text-sm mb-2">{item.preco}</p>
                           
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-1 sm:gap-2 bg-slate-50 rounded-lg p-1 border border-slate-100">
@@ -306,21 +354,31 @@ export default function CheckoutPage() {
                   <div className="space-y-3">
                     <button 
                       type="button"
-                      onClick={() => handlePayment()}
-                      disabled={isSubmittingCard}
+                      onClick={() => handlePayment('pix')}
+                      disabled={isSubmittingPix || isSubmittingCard}
                       className="w-full py-3.5 sm:py-4 bg-[#00B4D8] hover:bg-[#0096B4] text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 transition-all disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
+                    >
+                      {isSubmittingPix ? (
+                        <div className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      ) : (
+                        <QrCode className="w-4 h-4 sm:w-5 sm:h-5" />
+                      )}
+                      Pagar com PIX (Mais rápido)
+                    </button>
+                    
+                    <button 
+                      type="button"
+                      onClick={() => handlePayment('card')}
+                      disabled={isSubmittingPix || isSubmittingCard}
+                      className="w-full py-3.5 sm:py-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold shadow-lg shadow-slate-800/20 transition-all disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
                     >
                       {isSubmittingCard ? (
                         <div className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
                       )}
-                      Pagar com PagSeguro (PIX ou Cartão)
+                      Pagar com Cartão
                     </button>
-                    
-                    <p className="text-center text-[10px] sm:text-xs text-slate-400">
-                      Ao clicar, você será redirecionado para o ambiente seguro do PagSeguro para concluir seu pagamento.
-                    </p>
                   </div>
                 </div>
               </div>

@@ -1,5 +1,3 @@
-import axios from 'axios';
-
 export interface CustomerData {
   name: string;
   email: string;
@@ -9,39 +7,41 @@ export interface CustomerData {
 
 export interface PaymentResponse {
   success: boolean;
-  checkoutUrl?: string;
+  paymentId?: string;
   qrCodeUrl?: string;
   qrCodeText?: string;
+  checkoutUrl?: string;
   error?: string;
 }
 
-const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || '';
-
 export const pagSeguroService = {
   /**
-   * Cria um checkout real no PagSeguro através do backend
+   * Simula a criação de um pagamento via PIX na API do PagSeguro
    */
-  async createCheckout(items: any[], customer: CustomerData): Promise<PaymentResponse> {
-    try {
-      const response = await axios.post(`${API_BASE_URL}/api/checkout`, {
-        items,
-        customer
-      });
+  async createPixPayment(total: number, customer: CustomerData): Promise<PaymentResponse> {
+    // Simula delay de rede para comunicação com a API
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    
+    return {
+      success: true,
+      paymentId: `PIX-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+      // QR Code genérico para simulação visual
+      qrCodeUrl: "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020126360014BR.GOV.BCB.PIX0114+5511999999999520400005303986540510.005802BR5916NeuropsicoAlerta6009SaoPaulo62070503***6304A1B2",
+      qrCodeText: "00020126360014BR.GOV.BCB.PIX0114+5511999999999520400005303986540510.005802BR5916NeuropsicoAlerta6009SaoPaulo62070503***6304A1B2"
+    };
+  },
 
-      if (response.data.success) {
-        return {
-          success: true,
-          checkoutUrl: response.data.checkoutUrl
-        };
-      } else {
-        throw new Error(response.data.error || 'Erro desconhecido no checkout');
-      }
-    } catch (error: any) {
-      console.error('Erro ao conectar com API de Checkout:', error);
-      return {
-        success: false,
-        error: error.response?.data?.error || 'Erro ao processar o pagamento. Tente novamente.'
-      };
-    }
+  /**
+   * Simula a inicialização do Checkout Transparente do PagSeguro para Cartão de Crédito
+   */
+  async createCardCheckout(total: number, customer: CustomerData, items: any[]): Promise<PaymentResponse> {
+    // Simula delay de rede para criação da sessão de checkout
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    
+    return {
+      success: true,
+      paymentId: `CC-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+      checkoutUrl: "#" // Em um cenário real, retornaria a URL do lightbox ou token de sessão
+    };
   }
 };

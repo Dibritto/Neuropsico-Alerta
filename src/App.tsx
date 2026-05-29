@@ -9,6 +9,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import LandingPage from './pages/LandingPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { CartProvider } from './contexts/CartContext';
+import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import CartDrawer from './components/cart/CartDrawer';
 
 // Lazy load pages to reduce initial bundle size
@@ -20,6 +21,7 @@ const ProductDetailsPage = lazy(() => import('./pages/ProductDetailsPage'));
 const BlogPostPage = lazy(() => import('./pages/BlogPostPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
+const LegalPage = lazy(() => import('./pages/LegalPage'));
 
 // Loading fallback for Suspense
 const PageLoader = () => (
@@ -31,31 +33,35 @@ const PageLoader = () => (
 export default function App() {
   return (
     <HelmetProvider>
-      <CartProvider>
-        <Router>
-          <CartDrawer />
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/loja" element={<StorePage />} />
-              <Route path="/loja/:id" element={<ProductDetailsPage />} />
-              <Route path="/carrinho" element={<CheckoutPage />} />
-              <Route path="/blog" element={<BlogPage />} />
-              <Route path="/blog/:slug" element={<BlogPostPage />} />
-              <Route path="/admin/login" element={<AdminLoginPage />} />
-              <Route 
-                path="/admin" 
-                element={
-                  <ProtectedRoute>
-                    <AdminPage />
-                  </ProtectedRoute>
-                } 
-              />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Suspense>
-        </Router>
-      </CartProvider>
+      <SiteSettingsProvider>
+        <CartProvider>
+          <Router>
+            <CartDrawer />
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/loja" element={<StorePage />} />
+                <Route path="/loja/:id" element={<ProductDetailsPage />} />
+                <Route path="/carrinho" element={<CheckoutPage />} />
+                <Route path="/blog" element={<BlogPage />} />
+                <Route path="/blog/:slug" element={<BlogPostPage />} />
+                <Route path="/privacidade" element={<LegalPage />} />
+                <Route path="/termos" element={<LegalPage />} />
+                <Route path="/admin/login" element={<AdminLoginPage />} />
+                <Route 
+                  path="/admin" 
+                  element={
+                    <ProtectedRoute>
+                      <AdminPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          </Router>
+        </CartProvider>
+      </SiteSettingsProvider>
     </HelmetProvider>
   );
 }

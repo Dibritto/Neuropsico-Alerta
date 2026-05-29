@@ -1,8 +1,10 @@
-import { Brain, Instagram, Facebook, Linkedin, Mail, Phone, MapPin } from 'lucide-react';
+import { Brain, Instagram, Facebook, Mail, Phone, MapPin } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 
 export default function Footer() {
   const location = useLocation();
+  const { siteSettings } = useSiteSettings();
 
   const scrollToSection = (id: string) => {
     if (location.pathname !== '/') {
@@ -15,6 +17,10 @@ export default function Footer() {
     }
   };
 
+  const instagramUser = siteSettings.instagram.replace('@', '').trim();
+  const instagramUrl = instagramUser ? `https://instagram.com/${instagramUser}` : '#';
+  const facebookUrl = siteSettings.facebook.trim() ? `https://facebook.com/${siteSettings.facebook.trim()}` : '#';
+
   return (
     <footer className="bg-slate-800 text-slate-300 pt-12 sm:pt-16 pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -26,22 +32,19 @@ export default function Footer() {
                 <Brain className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-white leading-tight">Neuropsico Alerta</h2>
+                <h2 className="text-xl font-bold text-white leading-tight">{siteSettings.nome_clinica}</h2>
                 <p className="text-xs text-slate-400 font-medium">Neuropsicopedagogia</p>
               </div>
             </div>
             <p className="text-sm text-slate-400 mb-6 leading-relaxed">
-              Dedicados ao desenvolvimento humano através da neuropsicopedagogia, oferecendo cuidado especializado e personalizado.
+              Dedicados ao desenvolvimento humano através da neuropsicopedagogia, oferecendo cuidado especializado e personalizado com a responsabilidade técnica de {siteSettings.nome_responsavel}.
             </p>
             <div className="flex items-center gap-4">
-              <a href="#" aria-label="Instagram" className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center hover:bg-cyan-500 hover:text-white transition-colors">
+              <a href={instagramUrl} target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center hover:bg-cyan-500 hover:text-white transition-colors">
                 <Instagram className="w-5 h-5" />
               </a>
-              <a href="#" aria-label="Facebook" className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center hover:bg-cyan-500 hover:text-white transition-colors">
+              <a href={facebookUrl} target="_blank" rel="noopener noreferrer" aria-label="Facebook" className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center hover:bg-cyan-500 hover:text-white transition-colors">
                 <Facebook className="w-5 h-5" />
-              </a>
-              <a href="#" aria-label="LinkedIn" className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center hover:bg-cyan-500 hover:text-white transition-colors">
-                <Linkedin className="w-5 h-5" />
               </a>
             </div>
           </div>
@@ -77,15 +80,15 @@ export default function Footer() {
             <ul className="space-y-4">
               <li className="flex items-start gap-3">
                 <Phone className="w-5 h-5 text-cyan-400 flex-shrink-0" />
-                <span className="text-sm">(11) 99999-9999</span>
+                <span className="text-sm">{siteSettings.telefone}</span>
               </li>
               <li className="flex items-start gap-3">
                 <Mail className="w-5 h-5 text-cyan-400 flex-shrink-0" />
-                <span className="text-sm">contato@neuropsicoalerta.com.br</span>
+                <span className="text-sm">{siteSettings.email}</span>
               </li>
               <li className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-cyan-400 flex-shrink-0" />
-                <span className="text-sm">Rua das Flores, 123 - Centro<br/>São Paulo - SP, 01234-567</span>
+                <span className="text-sm whitespace-pre-line">{siteSettings.endereco}</span>
               </li>
             </ul>
           </div>
@@ -93,11 +96,11 @@ export default function Footer() {
 
         <div className="pt-8 border-t border-slate-700 flex flex-col md:flex-row justify-between items-center gap-4 text-center md:text-left">
           <p className="text-xs text-slate-500">
-            &copy; {new Date().getFullYear()} Neuropsico Alerta. Todos os direitos reservados.
+            &copy; {new Date().getFullYear()} {siteSettings.nome_clinica}. Todos os direitos reservados.
           </p>
           <div className="flex flex-wrap justify-center gap-4 sm:gap-6">
-            <a href="#" className="text-xs text-slate-500 hover:text-white transition-colors">Política de Privacidade</a>
-            <a href="#" className="text-xs text-slate-500 hover:text-white transition-colors">Termos de Uso</a>
+            <Link to="/privacidade" className="text-xs text-slate-500 hover:text-white transition-colors">Política de Privacidade</Link>
+            <Link to="/termos" className="text-xs text-slate-500 hover:text-white transition-colors">Termos de Uso</Link>
           </div>
         </div>
       </div>

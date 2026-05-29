@@ -2,15 +2,15 @@ import { Building, CheckCircle2, Users, Clock, Target, Award } from 'lucide-reac
 
 export default function AboutSection() {
   return (
-    <section id="sobre" className="section-padding bg-slate-50">
+    <section id="sobre" className="py-16 sm:py-20 bg-slate-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-12 sm:mb-16">
-          <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-brand-50 border border-brand-100 text-brand-600 text-xs sm:text-sm font-medium mb-4 sm:mb-6">
+          <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-blue-50 border border-blue-100 text-blue-600 text-xs sm:text-sm font-medium mb-4 sm:mb-6">
             <Building className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>Sobre a Clínica</span>
           </div>
-          <h2 className="section-title">
-            Dedicados ao <span className="text-accent-500">desenvolvimento humano</span>
+          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-slate-800">
+            Dedicados ao <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-emerald-400">desenvolvimento humano</span>
           </h2>
         </div>
 
@@ -41,38 +41,38 @@ export default function AboutSection() {
               ))}
             </ul>
             
-            <button className="w-full sm:w-auto btn-primary">
+            <button className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-3.5 rounded-full bg-cyan-500 text-white font-medium hover:bg-cyan-600 transition-colors text-sm sm:text-base">
               Conheça nossa equipe
             </button>
           </div>
           
           <div className="grid grid-cols-2 gap-4 sm:gap-6">
-            <div className="card p-6 sm:p-8 text-center flex flex-col items-center justify-center">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center mb-3 sm:mb-4">
+            <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center mb-3 sm:mb-4">
                 <Users className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <p className="text-2xl sm:text-4xl font-bold text-slate-800 mb-1 sm:mb-2">500+</p>
               <p className="text-xs sm:text-sm text-slate-500 font-medium">Pacientes atendidos</p>
             </div>
             
-            <div className="card p-6 sm:p-8 text-center flex flex-col items-center justify-center sm:mt-8">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accent-50 text-accent-500 flex items-center justify-center mb-3 sm:mb-4">
+            <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center sm:mt-8">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-cyan-50 text-cyan-500 flex items-center justify-center mb-3 sm:mb-4">
                 <Clock className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <p className="text-2xl sm:text-4xl font-bold text-slate-800 mb-1 sm:mb-2">10+</p>
               <p className="text-xs sm:text-sm text-slate-500 font-medium">Anos de experiência</p>
             </div>
             
-            <div className="card p-6 sm:p-8 text-center flex flex-col items-center justify-center sm:-mt-8">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accent-50 text-accent-500 flex items-center justify-center mb-3 sm:mb-4">
+            <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center sm:-mt-8">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mb-3 sm:mb-4">
                 <Target className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <p className="text-2xl sm:text-4xl font-bold text-slate-800 mb-1 sm:mb-2">95%</p>
               <p className="text-xs sm:text-sm text-slate-500 font-medium">Taxa de melhoria</p>
             </div>
             
-            <div className="card p-6 sm:p-8 text-center flex flex-col items-center justify-center">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center mb-3 sm:mb-4">
+            <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center mb-3 sm:mb-4">
                 <Award className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <p className="text-2xl sm:text-4xl font-bold text-slate-800 mb-1 sm:mb-2">50+</p>
