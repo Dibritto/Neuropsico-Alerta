@@ -1,4 +1,4 @@
-import { Brain, Instagram, Facebook, Mail, Phone, MapPin } from 'lucide-react';
+import { Brain, Instagram, Facebook, Mail, Phone, MapPin, Clock } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 
@@ -17,9 +17,9 @@ export default function Footer() {
     }
   };
 
-  const instagramUser = siteSettings.instagram.replace('@', '').trim();
+  const instagramUser = (siteSettings?.instagram || '').replace('@', '').trim();
   const instagramUrl = instagramUser ? `https://instagram.com/${instagramUser}` : '#';
-  const facebookUrl = siteSettings.facebook.trim() ? `https://facebook.com/${siteSettings.facebook.trim()}` : '#';
+  const facebookUrl = (siteSettings?.facebook || '').trim() ? `https://facebook.com/${(siteSettings?.facebook || '').trim()}` : '#';
 
   return (
     <footer className="bg-slate-800 text-slate-300 pt-12 sm:pt-16 pb-8">
@@ -59,6 +59,7 @@ export default function Footer() {
               <li><button onClick={() => scrollToSection('contato')} className="text-sm hover:text-cyan-400 transition-colors">Contato</button></li>
               <li><Link to="/loja" className="text-sm hover:text-cyan-400 transition-colors">Loja</Link></li>
               <li><Link to="/blog" className="text-sm hover:text-cyan-400 transition-colors">Blog</Link></li>
+              <li><Link to="/perfil/admin" className="text-sm hover:text-cyan-400 transition-colors">Perfil Profissional</Link></li>
             </ul>
           </div>
 
@@ -66,11 +67,11 @@ export default function Footer() {
           <div>
             <h3 className="text-white font-bold mb-6">Nossos Serviços</h3>
             <ul className="space-y-3">
-              <li className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Avaliação Neuropsicopedagógica</li>
-              <li className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Tratamento de Dislexia</li>
-              <li className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Suporte para TDAH</li>
-              <li className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Orientação Familiar</li>
-              <li className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Terapia Individual</li>
+              <li onClick={() => scrollToSection('servicos')} className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Avaliação Neuropsicopedagógica</li>
+              <li onClick={() => scrollToSection('servicos')} className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Tratamento de Dislexia</li>
+              <li onClick={() => scrollToSection('servicos')} className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Suporte para TDAH</li>
+              <li onClick={() => scrollToSection('servicos')} className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Orientação Familiar</li>
+              <li onClick={() => scrollToSection('servicos')} className="text-sm hover:text-cyan-400 transition-colors cursor-pointer">Terapia Individual</li>
             </ul>
           </div>
 
@@ -89,6 +90,10 @@ export default function Footer() {
               <li className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-cyan-400 flex-shrink-0" />
                 <span className="text-sm whitespace-pre-line">{siteSettings.endereco}</span>
+              </li>
+              <li className="flex items-start gap-3">
+                <Clock className="w-5 h-5 text-cyan-400 flex-shrink-0" />
+                <span className="text-sm">{siteSettings.horario_funcionamento || 'Segunda a Sexta: 08:00 às 18:00'}</span>
               </li>
             </ul>
           </div>

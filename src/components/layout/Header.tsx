@@ -64,7 +64,7 @@ export default function Header() {
           <nav className="hidden lg:flex items-center gap-8 flex-shrink-0">
             <button onClick={() => scrollToSection('inicio')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Início</button>
             <button onClick={() => scrollToSection('servicos')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Serviços</button>
-            <button onClick={() => scrollToSection('sobre')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Sobre</button>
+            <Link to="/perfil/admin" className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Perfil</Link>
             <button onClick={() => scrollToSection('contato')} className="text-slate-600 hover:text-cyan-600 font-medium transition-colors">Contato</button>
           </nav>
 
@@ -125,7 +125,7 @@ export default function Header() {
             <div className="flex flex-col p-4 gap-2">
             <button onClick={() => scrollToSection('inicio')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Início</button>
             <button onClick={() => scrollToSection('servicos')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Serviços</button>
-            <button onClick={() => scrollToSection('sobre')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Sobre</button>
+            <Link to="/perfil/admin" onClick={() => setIsMobileMenuOpen(false)} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Perfil</Link>
             <button onClick={() => scrollToSection('contato')} className="text-left px-4 py-3 text-slate-600 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl font-medium transition-colors">Contato</button>
             
             <div className="h-px bg-slate-100 my-2"></div>

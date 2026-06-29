@@ -168,7 +168,7 @@ export default function ProductDetailsPage() {
       ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800 animate-slide-up">
       <SEO 
         title={`${product.titulo} | Loja ${siteSettings.nome_clinica || 'Neuropsico Alerta'}`}
         description={product.descricao}
@@ -212,7 +212,7 @@ export default function ProductDetailsPage() {
                   <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
                     product.tipo === 'E-book' ? 'bg-cyan-50 text-cyan-700' : 'bg-emerald-50 text-emerald-700'
                   }`}>
-                    {product.type === 'E-book' ? <BookOpen className="w-3.5 h-3.5" /> : <Puzzle className="w-3.5 h-3.5" />}
+                    {product.tipo === 'E-book' ? <BookOpen className="w-3.5 h-3.5" /> : <Puzzle className="w-3.5 h-3.5" />}
                     {product.tipo}
                   </span>
                   {product.tags.map((badge, idx) => (
@@ -255,16 +255,16 @@ export default function ProductDetailsPage() {
                 </div>
 
                 {/* Author Info */}
-                <div className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100 mb-8 sm:mb-10">
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-sm flex-shrink-0">
+                <Link to={`/perfil/admin`} className="flex items-center gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-100 mb-8 sm:mb-10 hover:bg-cyan-50 hover:border-cyan-200 transition-colors group">
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-sm flex-shrink-0 group-hover:scale-105 transition-transform">
                     {product.autor_nome.charAt(0)}
                   </div>
                   <div>
                     <p className="text-xs sm:text-sm text-slate-500 font-medium">Criado por</p>
-                    <p className="text-sm sm:text-base text-slate-800 font-bold">{product.autor_nome}</p>
+                    <p className="text-sm sm:text-base text-slate-800 font-bold group-hover:text-cyan-700 transition-colors">{product.autor_nome}</p>
                     <p className="text-xs text-slate-500">{product.autor_cargo}</p>
                   </div>
-                </div>
+                </Link>
 
                 {/* CTA Button */}
                 <div className="mt-8 sm:mt-auto">

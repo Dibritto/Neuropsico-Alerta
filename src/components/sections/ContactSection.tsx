@@ -44,11 +44,11 @@ export default function ContactSection() {
     
     // Reseta o formulário
     setFormData({
-      name: '',
+      nome: '',
       email: '',
-      phone: '',
-      service: '',
-      message: ''
+      telefone: '',
+      servico: '',
+      mensagem: ''
     });
 
     // Esconde após 5 segundos
@@ -186,7 +186,7 @@ export default function ContactSection() {
               </div>
               <div>
                 <p className="font-bold text-slate-800 mb-1">Telefone</p>
-                <p className="text-cyan-600 font-medium">{siteSettings.phone}</p>
+                <p className="text-cyan-600 font-medium">{siteSettings.telefone}</p>
                 <p className="text-sm text-slate-500 mt-1">Ligue para agendar sua consulta</p>
               </div>
             </div>
@@ -208,7 +208,7 @@ export default function ContactSection() {
               </div>
               <div>
                 <p className="font-bold text-slate-800 mb-1">Endereço</p>
-                <p className="text-slate-600 whitespace-pre-line">{siteSettings.address}</p>
+                <p className="text-slate-600 whitespace-pre-line">{siteSettings.endereco}</p>
               </div>
             </div>
             
@@ -218,8 +218,7 @@ export default function ContactSection() {
               </div>
               <div>
                 <p className="font-bold text-slate-800 mb-1">Horário</p>
-                <p className="text-slate-600 font-medium">Seg à Sex: 8h às 18h</p>
-                <p className="text-sm text-slate-500 mt-1">Sáb: 8h às 12h</p>
+                <p className="text-slate-600 font-medium whitespace-pre-line">{siteSettings.horario_funcionamento || 'Segunda a Sexta: 08:00 às 18:00'}</p>
               </div>
             </div>
             
@@ -227,13 +226,13 @@ export default function ContactSection() {
               <h4 className="font-bold text-lg mb-2">Atendimento de Urgência</h4>
               <p className="text-cyan-50 text-sm mb-4">Para situações que necessitam atenção imediata, entre em contato via WhatsApp.</p>
               <a 
-                href={`https://wa.me/${siteSettings.whatsapp.replace(/\D/g, '')}`}
+                href={`https://wa.me/${(siteSettings?.whatsapp || '').replace(/\D/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full py-3 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-sm transition-colors flex items-center justify-center gap-2 font-medium text-center block"
               >
                 <MessageSquare className="w-5 h-5" />
-                <span>WhatsApp: {siteSettings.whatsapp}</span>
+                <span>WhatsApp: {siteSettings?.whatsapp}</span>
               </a>
             </div>
           </div>
@@ -246,7 +245,7 @@ export default function ContactSection() {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <a 
-              href={`https://maps.google.com/?q=${encodeURIComponent(siteSettings.address)}`}
+              href={`https://maps.google.com/?q=${encodeURIComponent(siteSettings?.endereco || '')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full sm:w-auto justify-center px-8 py-3 rounded-full bg-cyan-500 text-white font-medium hover:bg-cyan-600 transition-colors flex items-center gap-2"
@@ -255,7 +254,7 @@ export default function ContactSection() {
               Ver no Google Maps
             </a>
             <a 
-              href={`https://wa.me/${siteSettings.whatsapp.replace(/\D/g, '')}?text=Olá,%20gostaria%20de%20agendar%20uma%20visita!`}
+              href={`https://wa.me/${(siteSettings?.whatsapp || '').replace(/\D/g, '')}?text=Olá,%20gostaria%20de%20agendar%20uma%20visita!`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full sm:w-auto justify-center px-8 py-3 rounded-full bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors flex items-center"

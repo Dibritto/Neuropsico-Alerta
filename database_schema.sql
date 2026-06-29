@@ -183,11 +183,12 @@ CREATE TABLE IF NOT EXISTS `site_settings` (
   `endereco` TEXT DEFAULT NULL,
   `instagram` VARCHAR(150) DEFAULT NULL,
   `facebook` VARCHAR(150) DEFAULT NULL,
+  `horario_funcionamento` VARCHAR(255) DEFAULT 'Segunda a Sexta: 08:00 às 18:00',
   `atualizado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `site_settings` (`id`, `titulo_site`, `nome_clinica`, `nome_responsavel`, `telefone`, `whatsapp`, `email`, `endereco`, `instagram`) VALUES
-(1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta')
+INSERT INTO `site_settings` (`id`, `titulo_site`, `nome_clinica`, `nome_responsavel`, `telefone`, `whatsapp`, `email`, `endereco`, `instagram`, `facebook`, `horario_funcionamento`) VALUES
+(1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00')
 ON DUPLICATE KEY UPDATE `id` = `id`;
 
 

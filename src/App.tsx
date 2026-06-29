@@ -11,6 +11,7 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import { CartProvider } from './contexts/CartContext';
 import { SiteSettingsProvider } from './contexts/SiteSettingsContext';
 import CartDrawer from './components/cart/CartDrawer';
+import ScrollToTop from './components/layout/ScrollToTop';
 
 // Lazy load pages to reduce initial bundle size
 const StorePage = lazy(() => import('./pages/StorePage'));
@@ -22,6 +23,7 @@ const BlogPostPage = lazy(() => import('./pages/BlogPostPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
 const LegalPage = lazy(() => import('./pages/LegalPage'));
+const PublicProfilePage = lazy(() => import('./pages/PublicProfilePage'));
 
 // Loading fallback for Suspense
 const PageLoader = () => (
@@ -36,6 +38,7 @@ export default function App() {
       <SiteSettingsProvider>
         <CartProvider>
           <Router>
+            <ScrollToTop />
             <CartDrawer />
             <Suspense fallback={<PageLoader />}>
               <Routes>
@@ -45,6 +48,7 @@ export default function App() {
                 <Route path="/carrinho" element={<CheckoutPage />} />
                 <Route path="/blog" element={<BlogPage />} />
                 <Route path="/blog/:slug" element={<BlogPostPage />} />
+                <Route path="/perfil/:username" element={<PublicProfilePage />} />
                 <Route path="/privacidade" element={<LegalPage />} />
                 <Route path="/termos" element={<LegalPage />} />
                 <Route path="/admin/login" element={<AdminLoginPage />} />

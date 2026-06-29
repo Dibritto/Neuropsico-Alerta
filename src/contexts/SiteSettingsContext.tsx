@@ -11,18 +11,20 @@ export interface SiteSettings {
   endereco: string;
   instagram: string;
   facebook: string;
+  horario_funcionamento: string;
 }
 
 const defaultSettings: SiteSettings = {
-  titulo_site: 'NeuropsicoAlerta - Portal Clínico',
-  nome_clinica: 'Clínica NeuropsicoAlerta',
-  nome_responsavel: 'Dra. Marina Silva',
-  telefone: '(11) 3333-4444',
-  whatsapp: '(11) 99999-8888',
-  email: 'contato@neuropsicoalerta.com.br',
-  endereco: 'Rua das Flores, 123 - São Paulo/SP',
-  instagram: '@neuropsicoalerta',
-  facebook: 'neuropsicoalerta'
+  titulo_site: '',
+  nome_clinica: '',
+  nome_responsavel: '',
+  telefone: '',
+  whatsapp: '',
+  email: '',
+  endereco: '',
+  instagram: '',
+  facebook: '',
+  horario_funcionamento: 'Segunda a Sexta: 08:00 às 18:00'
 };
 
 interface SiteSettingsContextType {
@@ -38,7 +40,21 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
     try {
       const cached = localStorage.getItem('neuro_site_settings');
       if (cached) {
-        return JSON.parse(cached);
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            titulo_site: parsed.titulo_site || defaultSettings.titulo_site,
+            nome_clinica: parsed.nome_clinica || defaultSettings.nome_clinica,
+            nome_responsavel: parsed.nome_responsavel || defaultSettings.nome_responsavel,
+            telefone: parsed.telefone || defaultSettings.telefone,
+            whatsapp: parsed.whatsapp || defaultSettings.whatsapp,
+            email: parsed.email || defaultSettings.email,
+            endereco: parsed.endereco || defaultSettings.endereco,
+            instagram: parsed.instagram || defaultSettings.instagram,
+            facebook: parsed.facebook || defaultSettings.facebook,
+            horario_funcionamento: parsed.horario_funcionamento || defaultSettings.horario_funcionamento,
+          };
+        }
       }
     } catch (e) {
       console.warn('Falha ao ler neuro_site_settings do localStorage:', e);
@@ -64,6 +80,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             endereco: data.endereco || defaultSettings.endereco,
             instagram: data.instagram || defaultSettings.instagram,
             facebook: data.facebook || defaultSettings.facebook,
+            horario_funcionamento: data.horario_funcionamento || defaultSettings.horario_funcionamento,
           };
           setSiteSettings(merged);
           try {

@@ -17,29 +17,29 @@ const services = [
   },
   {
     icon: <Brain className="w-6 h-6" />,
-    title: "Suporte para TDAH",
-    description: "Estratégias e técnicas para melhorar a atenção, concentração e controle da hiperatividade.",
+    titulo: "Suporte para TDAH",
+    descricao: "Estratégias e técnicas para melhorar a atenção, concentração e controle da hiperatividade.",
     features: ["Técnicas comportamentais", "Orientação escolar", "Apoio familiar"],
     color: "cyan"
   },
   {
     icon: <Users className="w-6 h-6" />,
-    title: "Orientação Familiar",
-    description: "Consultoria especializada para famílias lidarem com desafios de aprendizagem em casa.",
+    titulo: "Orientação Familiar",
+    descricao: "Consultoria especializada para famílias lidarem com desafios de aprendizagem em casa.",
     features: ["Sessões familiares", "Estratégias práticas", "Suporte contínuo"],
     color: "green"
   },
   {
     icon: <MessageCircle className="w-6 h-6" />,
-    title: "Terapia Individual",
-    description: "Sessões personalizadas focadas nas necessidades específicas de cada paciente.",
+    titulo: "Terapia Individual",
+    descricao: "Sessões personalizadas focadas nas necessidades específicas de cada paciente.",
     features: ["Atendimento individual", "Plano personalizado", "Flexibilidade de horários"],
     color: "blue"
   },
   {
     icon: <Lightbulb className="w-6 h-6" />,
-    title: "Desenvolvimento Cognitivo",
-    description: "Programas para estimular e desenvolver habilidades cognitivas essenciais para o aprendizado.",
+    titulo: "Desenvolvimento Cognitivo",
+    descricao: "Programas para estimular e desenvolver habilidades cognitivas essenciais para o aprendizado.",
     features: ["Exercícios cognitivos", "Jogos educativos", "Monitoramento constante"],
     color: "emerald"
   }
@@ -88,7 +88,15 @@ export default function ServicesSection() {
                 ))}
               </ul>
               
-              <button className={`w-full py-2.5 sm:py-3 rounded-xl font-medium transition-colors text-sm sm:text-base
+              <button 
+                onClick={() => {
+                  const element = document.getElementById('contato');
+                  if (element) {
+                    // Pre-fill the service in contact form if possible by storing it somewhere, but for now just scroll
+                    element.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                className={`w-full py-2.5 sm:py-3 rounded-xl font-medium transition-colors text-sm sm:text-base cursor-pointer
                 ${index % 2 === 0 
                   ? 'bg-blue-50 text-blue-600 hover:bg-blue-100' 
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
@@ -103,7 +111,11 @@ export default function ServicesSection() {
           <p className="text-sm sm:text-base text-slate-600 mb-6 sm:mb-8 max-w-2xl mx-auto">
             Entre em contato conosco para discutir suas necessidades específicas. Oferecemos consultas personalizadas.
           </p>
-          <button className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-full bg-emerald-500 text-white font-medium hover:bg-emerald-600 transition-colors inline-flex items-center justify-center gap-2 text-sm sm:text-base">
+          <button 
+            onClick={() => {
+              document.getElementById('contato')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-full bg-emerald-500 text-white font-medium hover:bg-emerald-600 transition-colors inline-flex items-center justify-center gap-2 text-sm sm:text-base cursor-pointer">
             <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
             Fale conosco
           </button>

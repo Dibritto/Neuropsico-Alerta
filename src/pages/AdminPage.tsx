@@ -35,12 +35,117 @@ import {
   Instagram,
   Facebook,
   AtSign,
-  MapPin
+  MapPin,
+  Clock,
+  UploadCloud
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PRODUCTS } from '../data/products';
 import { BLOG_POSTS } from '../data/blog';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
+
+const ImageUploader = ({ value, onChange, label }: { value: string, onChange: (val: string) => void, label: string }) => {
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      alert('Por favor, selecione uma imagem válida.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const result = e.target?.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 1200;
+        const MAX_HEIGHT = 1200;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        
+        // Export to webp with 0.8 quality to save space
+        const dataUrl = canvas.toDataURL('image/webp', 0.8);
+        onChange(dataUrl);
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="mb-6">
+      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">{label}</label>
+      <div 
+        className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center transition-colors cursor-pointer relative overflow-hidden ${isDragging ? 'border-cyan-500 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/50 hover:bg-slate-900'}`}
+        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          const file = e.dataTransfer.files[0];
+          if (file) handleFile(file);
+        }}
+        onClick={() => document.getElementById(`file-upload-${label.replace(/\\s+/g, '-')}`)?.click()}
+      >
+        <input 
+          id={`file-upload-${label.replace(/\\s+/g, '-')}`}
+          type="file" 
+          accept="image/*" 
+          className="hidden" 
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFile(file);
+          }} 
+        />
+        {value ? (
+          <div className="relative w-full h-48 rounded-lg overflow-hidden group">
+            <img src={value} alt="Preview" className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+              <span className="text-white font-medium flex items-center gap-2">
+                <UploadCloud className="w-5 h-5" /> Trocar Imagem
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center py-6">
+            <UploadCloud className="w-10 h-10 text-slate-500 mx-auto mb-3" />
+            <p className="text-sm font-medium text-slate-300">Arraste uma imagem ou clique para selecionar</p>
+            <p className="text-xs text-slate-500 mt-1">PNG, JPG, WEBP (será otimizada)</p>
+          </div>
+        )}
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <div className="h-px bg-slate-800 flex-grow"></div>
+        <span className="text-xs font-bold text-slate-600 uppercase">Ou cole uma URL</span>
+        <div className="h-px bg-slate-800 flex-grow"></div>
+      </div>
+      <input 
+        type="url"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="https://exemplo.com/imagem.jpg"
+        className="mt-3 w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-cyan-500 focus:outline-none transition-colors text-sm"
+      />
+    </div>
+  );
+};
 
 const RECENT_SALES = [
   { id: '#1024', customer: 'Maria Silva', email: 'maria.silva@email.com', product: 'Guia Prático de Neuropsicopedagogia', data_publicacao: '06 Abr 2026', amount: 'R$ 49,90', status: 'Concluído' },
@@ -56,13 +161,15 @@ export default function AdminPage() {
   const [activeMenu, setActiveMenu] = useState('Dashboard');
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'database' | 'schema' | 'env'>('database');
+  const [activeTab, setActiveTab] = useState<'site-settings' | 'perfil' | 'database' | 'schema' | 'env'>('site-settings');
   const [selectedSchemaTable, setSelectedSchemaTable] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const [productsList, setProductsList] = useState<any[]>([]);
   const [blogList, setBlogList] = useState<any[]>([]);
   const [contactMessages, setContactMessages] = useState<any[]>([]);
+  const [newsletterEmails, setNewsletterEmails] = useState<any[]>([]);
+  const [msgSubTab, setMsgSubTab] = useState<'triagens' | 'newsletter'>('triagens');
   const [salesList, setSalesList] = useState<any[]>([]);
   const [salesStats, setSalesStats] = useState<any>({ total_pago: 0, quantidade: 0 });
   
@@ -70,13 +177,14 @@ export default function AdminPage() {
   const [siteSettings, setSiteSettings] = useState<any>({
     titulo_site: 'NeuropsicoAlerta',
     nome_clinica: 'NeuropsicoAlerta Clínica',
-    nome_responsavel: 'Dra. Marina Silva',
+    nome_responsavel: 'Dra. Andreia Britto',
     telefone: '',
     whatsapp: '',
     email: '',
     endereco: '',
     instagram: '',
-    facebook: ''
+    facebook: '',
+    horario_funcionamento: 'Segunda a Sexta: 08:00 às 18:00'
   });
   
   const [userProfile, setUserProfile] = useState<any>({
@@ -84,9 +192,14 @@ export default function AdminPage() {
     usuario: '',
     avatar: '',
     telefone: '',
-    nivel: 'admin'
+    nivel: 'admin',
+    bio: '',
+    especialidade: '',
+    instagram: '',
+    linkedin: ''
   });
 
+  const [profileDiagnosticLogs, setProfileDiagnosticLogs] = useState<string[]>([]);
   const [isLoadingMain, setIsLoadingMain] = useState(false);
   
   // Estado para notificações (Toast) customizadas
@@ -115,7 +228,7 @@ export default function AdminPage() {
   const [prodType, setProdType] = useState('E-book');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImage, setProdImage] = useState('');
-  const [prodAuthorName, setProdAuthorName] = useState('Dra. Marina Silva');
+  const [prodAuthorName, setProdAuthorName] = useState('Dra. Andreia Britto');
   const [prodAuthorRole, setProdAuthorRole] = useState('Neuropsicopedagoga');
   const [prodBadges, setProdBadges] = useState('');
   const [prodBenefits, setProdBenefits] = useState('');
@@ -127,7 +240,7 @@ export default function AdminPage() {
   const [blogReadTime, setBlogReadTime] = useState('5 min');
   const [blogImage, setBlogImage] = useState('');
   const [blogSummary, setBlogSummary] = useState('');
-  const [blogAuthorName, setBlogAuthorName] = useState('Dra. Marina Silva');
+  const [blogAuthorName, setBlogAuthorName] = useState('Dra. Andreia Britto');
   const [blogAuthorRole, setBlogAuthorRole] = useState('Neuropsicopedagoga');
   const [blogConteudo, setBlogConteudo] = useState('');
 
@@ -178,7 +291,7 @@ export default function AdminPage() {
           tipo: p.tipo,
           descricao: p.descricao,
           imagem: p.imagem,
-          autor_nome: p.autor_nome || 'Dra. Marina Silva',
+          autor_nome: p.autor_nome || 'Dra. Andreia Britto',
           autor_cargo: p.autor_cargo || 'Neuropsicopedagoga',
           tags: p.tags ? p.tags.join(',') : '',
           beneficios: p.beneficios ? JSON.stringify(p.beneficios.map(b => ({ text: b.text }))) : '[]'
@@ -224,7 +337,7 @@ export default function AdminPage() {
           tempo_leitura: b.tempo_leitura,
           imagem: b.imagem,
           resumo: b.resumo,
-          autor_nome: b.autor_nome || 'Dra. Marina Silva',
+          autor_nome: b.autor_nome || 'Dra. Andreia Britto',
           autor_cargo: b.autor_cargo || 'Neuropsicopedagoga',
           conteudo: b.conteudo || ''
         }));
@@ -275,6 +388,48 @@ export default function AdminPage() {
       }
     }
 
+    // 3.5. CARREGAR ASSINANTES DA NEWSLETTER (API -> LOCAL_CACHE -> FALLBACK)
+    let loadedNewsletter = false;
+    try {
+      const newsRes = await fetch('/api/admin/newsletter', {
+        headers: {
+          'Authorization': `Bearer ${adminToken}`
+        }
+      });
+      if (newsRes.ok) {
+        const contentType = newsRes.headers.get("content-type");
+        if (contentType && contentType.indexOf("application/json") !== -1) {
+          const rawNews = await newsRes.json();
+          if (Array.isArray(rawNews)) {
+            setNewsletterEmails(rawNews);
+            localStorage.setItem('neuro_newsletter', JSON.stringify(rawNews));
+            loadedNewsletter = true;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Erro ao obter assinantes da newsletter da API:", e);
+    }
+
+    if (!loadedNewsletter) {
+      const savedNews = localStorage.getItem('neuro_newsletter');
+      if (savedNews) {
+        try {
+          setNewsletterEmails(JSON.parse(savedNews));
+        } catch (e) {
+          localStorage.removeItem('neuro_newsletter');
+        }
+      } else {
+        const defaultNews = [
+          { id: 1, email: "maria.lucia@email.com", criado_em: "2026-06-15T10:00:00.000Z" },
+          { id: 2, email: "carlos.eduardo@email.com", criado_em: "2026-06-18T14:30:00.000Z" },
+          { id: 3, email: "fernanda.souza@email.com", criado_em: "2026-06-25T19:12:00.000Z" }
+        ];
+        setNewsletterEmails(defaultNews);
+        localStorage.setItem('neuro_newsletter', JSON.stringify(defaultNews));
+      }
+    }
+
     // 4. CARREGAR CONFIGURAÇÕES DO SITE
     const cachedSite = localStorage.getItem('neuro_site_settings');
     if (cachedSite) {
@@ -291,8 +446,21 @@ export default function AdminPage() {
       if (siteRes.ok) {
         const data = await siteRes.json();
         if (data) {
-          setSiteSettings(data);
-          localStorage.setItem('neuro_site_settings', JSON.stringify(data));
+          const sanitized = {
+            id: data.id,
+            titulo_site: data.titulo_site || '',
+            nome_clinica: data.nome_clinica || '',
+            nome_responsavel: data.nome_responsavel || '',
+            telefone: data.telefone || '',
+            whatsapp: data.whatsapp || '',
+            email: data.email || '',
+            endereco: data.endereco || '',
+            instagram: data.instagram || '',
+            facebook: data.facebook || '',
+            horario_funcionamento: data.horario_funcionamento || ''
+          };
+          setSiteSettings(sanitized);
+          localStorage.setItem('neuro_site_settings', JSON.stringify(sanitized));
         }
       }
     } catch (e) {
@@ -302,10 +470,12 @@ export default function AdminPage() {
     // 5. CARREGAR PERFIL DO USUÁRIO
     try {
       const profileRes = await fetch('/api/admin/profile', {
+        cache: 'no-cache',
         headers: { 'Authorization': `Bearer ${adminToken}` }
       });
       if (profileRes.ok) {
         const data = await profileRes.json();
+        console.log('Dados do perfil carregados:', data);
         if (data) setUserProfile(data);
       }
     } catch (e) {
@@ -380,7 +550,7 @@ export default function AdminPage() {
       // Mapeamento tolerante do Autor científico (objeto estruturado ou coluna plana)
       const authorObj = product.autor || {};
       const authorNS = typeof authorObj === 'string' ? JSON.parse(authorObj) : authorObj;
-      setProdAuthorName(product.autor_nome || authorNS.name || 'Dra. Marina Silva');
+      setProdAuthorName(product.autor_nome || authorNS.name || 'Dra. Andreia Britto');
       setProdAuthorRole(product.autor_cargo || authorNS.role || 'Neuropsicopedagoga');
       
       // Mapeamento tolerante de badges (string ou array de strings)
@@ -412,7 +582,7 @@ export default function AdminPage() {
       setProdType('E-book');
       setProdDesc('');
       setProdImage('https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1000&auto=format&fit=crop');
-      setProdAuthorName('Dra. Marina Silva');
+      setProdAuthorName('Dra. Andreia Britto');
       setProdAuthorRole('Neuropsicopedagoga');
       setProdBadges('Novo');
       setProdBenefits('[{"text":"Estratégias para foco e atenção"},{"text":"Ideal para profissionais"}]');
@@ -429,7 +599,7 @@ export default function AdminPage() {
       setBlogReadTime(post.tempo_leitura || '5 min');
       setBlogImage(post.imagem || '');
       setBlogSummary(post.resumo || '');
-      setBlogAuthorName(post.autor_nome || 'Dra. Marina Silva');
+      setBlogAuthorName(post.autor_nome || 'Dra. Andreia Britto');
       setBlogAuthorRole(post.autor_cargo || 'Neuropsicopedagoga');
       setBlogConteudo(post.conteudo || '');
     } else {
@@ -441,7 +611,7 @@ export default function AdminPage() {
       setBlogReadTime('5 min');
       setBlogImage('https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=1000&auto=format&fit=crop');
       setBlogSummary('');
-      setBlogAuthorName('Dra. Marina Silva');
+      setBlogAuthorName('Dra. Andreia Britto');
       setBlogAuthorRole('Neuropsicopedagoga');
       setBlogConteudo('### Escreva seu conteúdo clínico de forma sequencial com Markdown.');
     }
@@ -564,6 +734,40 @@ export default function AdminPage() {
     }
   };
 
+  const handleDeleteNewsletter = async (id: any) => {
+    if (!confirm("Tem certeza de que realmente deseja remover este assinante da newsletter?")) return;
+    
+    try {
+      const res = await fetch(`/api/admin/newsletter/${id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${adminToken}`
+        }
+      });
+      if (res.ok) {
+        showNotification('success', "Assinante da newsletter removido com sucesso.");
+        // Recarregar lista da API
+        try {
+          const newsRes = await fetch('/api/admin/newsletter', {
+            headers: { 'Authorization': `Bearer ${adminToken}` }
+          });
+          if (newsRes.ok) {
+            const rawNews = await newsRes.json();
+            if (Array.isArray(rawNews)) {
+              setNewsletterEmails(rawNews);
+              localStorage.setItem('neuro_newsletter', JSON.stringify(rawNews));
+            }
+          }
+        } catch (err) {}
+      }
+    } catch (e) {
+      // Fallback local
+      const filtered = newsletterEmails.filter((n: any) => n.id.toString() !== id.toString());
+      setNewsletterEmails(filtered);
+      localStorage.setItem('neuro_newsletter', JSON.stringify(filtered));
+    }
+  };
+
   const handleUpdateSiteSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -595,24 +799,64 @@ export default function AdminPage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const newLogs: string[] = [];
+    const addLog = (msg: string) => {
+      newLogs.push(`[${new Date().toLocaleTimeString()}] ${msg}`);
+      setProfileDiagnosticLogs([...newLogs]);
+    };
+    
+    addLog(`Iniciando atualização de perfil...`);
+    addLog(`Dados enviados para a API: ${JSON.stringify(userProfile)}`);
+    
     setIsSaving(true);
     try {
       const res = await fetch('/api/admin/profile', {
         method: 'POST',
+        cache: 'no-cache',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${adminToken}`
         },
         body: JSON.stringify(userProfile)
       });
+      
+      let responseData: any = {};
+      try {
+        responseData = await res.json();
+      } catch (err) {
+        addLog(`Aviso: não foi possível fazer parse do JSON da resposta. ${err}`);
+      }
+      
+      addLog(`Status da API: ${res.status} ${res.statusText}`);
+      addLog(`Resposta da API: ${JSON.stringify(responseData)}`);
+      
       if (res.ok) {
         showNotification('success', "Seu perfil foi atualizado com sucesso no sistema!");
-        loadData();
+        addLog(`Atualização na UI com loadData()...`);
+        await loadData();
+        addLog(`loadData() finalizado.`);
+      } else {
+        addLog(`ERRO: A API retornou falha. Detalhes acima.`);
       }
-    } catch (e) {
+      
+      // Chamando diagnostic para verificar banco
+      addLog(`Verificando integridade no banco de dados com /api/admin/profile/diagnostic...`);
+      try {
+        const diagRes = await fetch('/api/admin/profile/diagnostic', {
+          headers: { 'Authorization': `Bearer ${adminToken}` }
+        });
+        const diagData = await diagRes.json();
+        addLog(`Diagnóstico BD: ${JSON.stringify(diagData)}`);
+      } catch (diagErr: any) {
+        addLog(`Erro ao chamar endpoint diagnóstico: ${diagErr.message}`);
+      }
+
+    } catch (e: any) {
+      addLog(`Exceção detectada: ${e.message}`);
       showNotification('error', "Erro ao atualizar dados do perfil.");
     } finally {
       setIsSaving(false);
+      addLog(`Processo de atualização finalizado.`);
     }
   };
 
@@ -809,7 +1053,7 @@ export default function AdminPage() {
   // Resetar a aba ativa ao trocar de menu para manter consistência
   useEffect(() => {
     if (activeMenu === 'Configurações') {
-      setActiveTab('perfil'); // Sempre começa pelo perfil em Configurações
+      setActiveTab('site-settings'); // Sempre começa pelo Ajustes do site em Configurações
     } else {
       setActiveTab('database');
     }
@@ -828,7 +1072,6 @@ export default function AdminPage() {
     { name: 'Blog', icon: <FileText className="w-6 h-6" /> },
     { name: 'Mensagens', icon: <Mail className="w-6 h-6" /> },
     { name: 'Vendas', icon: <DollarSign className="w-6 h-6" /> },
-    { name: 'Ajustes do Site', icon: <Globe className="w-6 h-6" /> },
     { name: 'Configurações', icon: <Settings className="w-6 h-6" /> },
   ];
 
@@ -918,7 +1161,10 @@ export default function AdminPage() {
               <Search className="w-4 h-4 text-slate-500 absolute left-4" />
             </div>
             
-            <button className="relative text-slate-400 hover:text-cyan-400 transition-colors">
+            <button 
+              onClick={() => alert("Sem notificações no momento.")}
+              className="relative text-slate-400 hover:text-cyan-400 transition-colors"
+            >
               <Bell className="w-6 h-6" />
               <span className="absolute -top-1 -right-1 w-3 h-3 bg-rose-500 rounded-full border-2 border-slate-900"></span>
             </button>
@@ -927,7 +1173,7 @@ export default function AdminPage() {
 
             <div className="flex items-center gap-4 cursor-pointer group">
               <div className="hidden sm:flex flex-col items-end">
-                <span className="text-sm font-bold text-slate-200 group-hover:text-cyan-400 transition-colors">{userProfile.nome || 'Dra. Marina'}</span>
+                <span className="text-sm font-bold text-slate-200 group-hover:text-cyan-400 transition-colors">{userProfile.nome || 'Seu Nome'}</span>
                 <span className="text-xs text-slate-500">{userProfile.nivel === 'admin' ? 'Administradora' : 'Usuário'}</span>
               </div>
               <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-slate-800 bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-cyan-500/20">
@@ -1213,117 +1459,251 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  <div className="grid gap-6">
-                    {contactMessages.length === 0 ? (
-                      <div className="bg-slate-800/20 border border-slate-800 rounded-3xl p-12 text-center text-slate-500">
-                        <Mail className="w-12 h-12 mx-auto mb-4 text-slate-700 animate-pulse" />
-                        <p className="text-sm">Nenhuma mensagem ou contato recebido no momento.</p>
-                      </div>
-                    ) : (
-                      contactMessages.map((msg: any) => {
-                        const isRead = msg.lida === 1 || msg.lida === true;
-                        // Preparar link amigável do WhatsApp
-                        const cleanedPhone = msg.telefone ? msg.telefone.replace(/\D/g, '') : '';
-                        const waText = encodeURIComponent(`Olá ${msg.nome}, sou a Dra. Marina Silva! Recebi seu contato através do portal NeuropsicoAlerta sobre o serviço de "${msg.servico}". Vamos agendar o atendimento?`);
-                        const waLink = `https://api.whatsapp.com/send?phone=55${cleanedPhone}&text=${waText}`;
-
-                        return (
-                          <div 
-                            key={msg.id} 
-                            className={`p-6 sm:p-8 rounded-3xl border transition-all duration-300 relative overflow-hidden flex flex-col md:flex-row gap-6 justify-between items-start ${
-                              isRead 
-                                ? 'bg-slate-800/20 border-slate-800/80 text-slate-400' 
-                                : 'bg-slate-800/40 border-cyan-500/20 shadow-lg shadow-cyan-500/5'
-                            }`}
-                          >
-                            {/* Glow decorativo para não lidas */}
-                            {!isRead && (
-                              <div className="absolute top-0 left-0 w-2 h-full bg-cyan-500" />
-                            )}
-
-                            {/* Detalhes da Mensagem */}
-                            <div className="space-y-4 flex-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-3">
-                                <h3 className="text-lg font-bold text-white max-w-sm truncate">{msg.nome}</h3>
-                                <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold ${
-                                  isRead 
-                                    ? 'bg-slate-800 text-slate-500 border border-slate-700/80' 
-                                    : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 animate-pulse'
-                                }`}>
-                                  {isRead ? 'Visualizada' : 'Nova Triagem'}
-                                </span>
-                                {msg.servico && (
-                                  <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold px-3 py-1 rounded-lg">
-                                    {msg.servico}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="text-sm text-slate-300 leading-relaxed font-sans bg-slate-950/40 p-5 rounded-2xl border border-slate-800/50 relative">
-                                <span className="absolute text-5xl text-slate-800 font-serif leading-none -top-1 left-2 select-none pointer-events-none">“</span>
-                                <p className="relative z-10 pl-6 pr-2">{msg.mensagem}</p>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500 font-mono">
-                                <span className="flex items-center gap-1.5 text-slate-450">
-                                  <Mail className="w-3.5 h-3.5 text-slate-500" />
-                                  {msg.email}
-                                </span>
-                                <span className="flex items-center gap-1.5 text-slate-450">
-                                  <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
-                                  {msg.telefone}
-                                </span>
-                                {msg.criado_em && (
-                                  <span className="text-slate-600">
-                                    Enviado em: {new Date(msg.criado_em).toLocaleString('pt-BR')}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Ações Rápidas */}
-                            <div className="flex sm:flex-row md:flex-col gap-2.5 w-full md:w-auto shrink-0 pt-4 md:pt-0 border-t border-slate-800 md:border-t-0 md:self-stretch justify-end">
-                              <a 
-                                href={waLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/10 flex-1 md:flex-initial text-center select-none"
-                              >
-                                <MessageSquare className="w-4 h-4" />
-                                Iniciar WhatsApp
-                              </a>
-                              <button 
-                                type="button"
-                                onClick={() => handleToggleMessageRead(msg.id)}
-                                className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-2 flex-1 md:flex-initial text-center select-none ${
-                                  isRead 
-                                    ? 'bg-slate-800 hover:bg-slate-750 text-slate-300 border-slate-705' 
-                                    : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border-cyan-500/20'
-                                }`}
-                              >
-                                {isRead ? 'Marcar como Não Lida' : 'Marcar como Lida'}
-                              </button>
-                              <button 
-                                type="button"
-                                onClick={() => handleDeleteMessage(msg.id)}
-                                className="px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold border border-rose-500/20 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors flex-1 md:flex-initial text-center select-none"
-                              >
-                                Excluir Registro
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
+                  {/* Sub-abas da Central de Mensagens */}
+                  <div className="flex items-center gap-2 border-b border-slate-850 pb-1">
+                    <button 
+                      onClick={() => setMsgSubTab('triagens')} 
+                      className={`px-4 py-2 text-sm font-bold border-b-2 transition-all ${
+                        msgSubTab === 'triagens' 
+                          ? 'border-cyan-500 text-cyan-400' 
+                          : 'border-transparent text-slate-450 hover:text-slate-300'
+                      }`}
+                    >
+                      Solicitações de Contato ({contactMessages.length})
+                    </button>
+                    <button 
+                      onClick={() => setMsgSubTab('newsletter')} 
+                      className={`px-4 py-2 text-sm font-bold border-b-2 transition-all ${
+                        msgSubTab === 'newsletter' 
+                          ? 'border-cyan-500 text-cyan-400' 
+                          : 'border-transparent text-slate-450 hover:text-slate-300'
+                      }`}
+                    >
+                      Inscritos Newsletter ({newsletterEmails.length})
+                    </button>
                   </div>
+
+                  {msgSubTab === 'triagens' ? (
+                    <div className="grid gap-6">
+                      {contactMessages.length === 0 ? (
+                        <div className="bg-slate-800/20 border border-slate-800 rounded-3xl p-12 text-center text-slate-500">
+                          <Mail className="w-12 h-12 mx-auto mb-4 text-slate-700 animate-pulse" />
+                          <p className="text-sm">Nenhuma mensagem ou contato recebido no momento.</p>
+                        </div>
+                      ) : (
+                        contactMessages.map((msg: any) => {
+                          const isRead = msg.lida === 1 || msg.lida === true;
+                          // Preparar link amigável do WhatsApp
+                          const cleanedPhone = msg.telefone ? msg.telefone.replace(/\D/g, '') : '';
+                          const waText = encodeURIComponent(`Olá ${msg.nome}, sou a Dra. Andreia Britto! Recebi seu contato através do portal NeuropsicoAlerta sobre o serviço de "${msg.servico}". Vamos agendar o atendimento?`);
+                          const waLink = `https://api.whatsapp.com/send?phone=55${cleanedPhone}&text=${waText}`;
+
+                          return (
+                            <div 
+                              key={msg.id} 
+                              className={`p-6 sm:p-8 rounded-3xl border transition-all duration-300 relative overflow-hidden flex flex-col md:flex-row gap-6 justify-between items-start ${
+                                isRead 
+                                  ? 'bg-slate-800/20 border-slate-800/80 text-slate-400' 
+                                  : 'bg-slate-800/40 border-cyan-500/20 shadow-lg shadow-cyan-500/5'
+                              }`}
+                            >
+                              {/* Glow decorativo para não lidas */}
+                              {!isRead && (
+                                <div className="absolute top-0 left-0 w-2 h-full bg-cyan-500" />
+                              )}
+
+                              {/* Detalhes da Mensagem */}
+                              <div className="space-y-4 flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <h3 className="text-lg font-bold text-white max-w-sm truncate">{msg.nome}</h3>
+                                  <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold ${
+                                    isRead 
+                                      ? 'bg-slate-800 text-slate-500 border border-slate-700/80' 
+                                      : 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/25 animate-pulse'
+                                  }`}>
+                                    {isRead ? 'Visualizada' : 'Nova Triagem'}
+                                  </span>
+                                  {msg.servico && (
+                                    <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold px-3 py-1 rounded-lg">
+                                      {msg.servico}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="text-sm text-slate-300 leading-relaxed font-sans bg-slate-950/40 p-5 rounded-2xl border border-slate-800/50 relative">
+                                  <span className="absolute text-5xl text-slate-800 font-serif leading-none -top-1 left-2 select-none pointer-events-none">“</span>
+                                  <p className="relative z-10 pl-6 pr-2">{msg.mensagem}</p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500 font-mono">
+                                  <span className="flex items-center gap-1.5 text-slate-450">
+                                    <Mail className="w-3.5 h-3.5 text-slate-500" />
+                                    {msg.email}
+                                  </span>
+                                  <span className="flex items-center gap-1.5 text-slate-450">
+                                    <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
+                                    {msg.telefone}
+                                  </span>
+                                  {msg.criado_em && (
+                                    <span className="text-slate-600">
+                                      Enviado em: {new Date(msg.criado_em).toLocaleString('pt-BR')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Ações Rápidas */}
+                              <div className="flex sm:flex-row md:flex-col gap-2.5 w-full md:w-auto shrink-0 pt-4 md:pt-0 border-t border-slate-800 md:border-t-0 md:self-stretch justify-end">
+                                <a 
+                                  href={waLink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/10 flex-1 md:flex-initial text-center select-none"
+                                >
+                                  <MessageSquare className="w-4 h-4" />
+                                  Iniciar WhatsApp
+                                </a>
+                                <button 
+                                  type="button"
+                                  onClick={() => handleToggleMessageRead(msg.id)}
+                                  className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-2 flex-1 md:flex-initial text-center select-none ${
+                                    isRead 
+                                      ? 'bg-slate-800 hover:bg-slate-750 text-slate-300 border-slate-705' 
+                                      : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border-cyan-500/20'
+                                  }`}
+                                >
+                                  {isRead ? 'Marcar como Não Lida' : 'Marcar como Lida'}
+                                </button>
+                                <button 
+                                  type="button"
+                                  onClick={() => handleDeleteMessage(msg.id)}
+                                  className="px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold border border-rose-500/20 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors flex-1 md:flex-initial text-center select-none"
+                                >
+                                  Excluir Registro
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    /* Seção Newsletter */
+                    <div className="bg-slate-800/20 border border-slate-800/80 rounded-3xl p-6 sm:p-8 space-y-6">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-slate-800">
+                        <div>
+                          <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                            <Mail className="w-5 h-5 text-cyan-400" />
+                            Assinantes da Newsletter
+                          </h3>
+                          <p className="text-xs text-slate-400 mt-1">E-mails de pessoas que se inscreveram no blog para receber novidades.</p>
+                        </div>
+                        <button 
+                          onClick={() => {
+                            const emailsText = newsletterEmails.map(n => n.email).join('\n');
+                            navigator.clipboard.writeText(emailsText);
+                            showNotification('success', 'Todos os e-mails foram copiados para a área de transferência!');
+                          }}
+                          disabled={newsletterEmails.length === 0}
+                          className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-750 transition-colors disabled:opacity-50 disabled:pointer-events-none w-full sm:w-auto text-center"
+                        >
+                          Copiar Todos os E-mails
+                        </button>
+                      </div>
+
+                      {newsletterEmails.length === 0 ? (
+                        <div className="text-center text-slate-500 py-12">
+                          <Mail className="w-12 h-12 mx-auto mb-4 text-slate-700 animate-pulse" />
+                          <p className="text-sm">Nenhum assinante cadastrado na newsletter até o momento.</p>
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse min-w-[500px]">
+                            <thead>
+                              <tr className="bg-slate-900/50 text-slate-400 text-xs uppercase tracking-wider">
+                                <th className="px-6 py-4">ID</th>
+                                <th className="px-6 py-4">E-mail</th>
+                                <th className="px-6 py-4">Data de Inscrição</th>
+                                <th className="px-6 py-4 text-right">Ações</th>
+                              </tr>
+                            </thead>
+                            <tbody className="text-sm divide-y divide-slate-800 text-slate-300">
+                              {newsletterEmails.map((item: any) => (
+                                <tr key={item.id} className="hover:bg-slate-800/30 transition-colors">
+                                  <td className="px-6 py-4 text-slate-500 font-mono text-xs">#{item.id}</td>
+                                  <td className="px-6 py-4 font-bold text-white">{item.email}</td>
+                                  <td className="px-6 py-4 text-slate-400">
+                                    {item.criado_em ? new Date(item.criado_em).toLocaleString('pt-BR') : 'Sem data'}
+                                  </td>
+                                  <td className="px-6 py-4 text-right">
+                                    <button 
+                                      onClick={() => handleDeleteNewsletter(item.id)}
+                                      className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 font-bold border border-rose-500/20 rounded-lg text-xs transition-colors"
+                                    >
+                                      Remover
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>
           )}
 
-          {/* GESTÃO DE INFORMAÇÕES DO SITE E CLÍNICA */}
-          {activeMenu === 'Ajustes do Site' && (
-                <div className="space-y-8 animate-fadeIn max-w-5xl">
+          {activeMenu === 'Configurações' && (
+            <div className="max-w-5xl animate-fadeIn">
+              {/* Header */}
+              <div className="mb-10">
+                <h2 className="text-3xl font-bold text-white mb-2">Painel de Configurações</h2>
+                <p className="text-slate-400 text-sm">Gerencie os ajustes do site, canais de contato, dados do perfil profissional e diagnósticos do sistema.</p>
+              </div>
+
+              {/* Sub-Navegação Tabulada */}
+              <div className="flex border-b border-slate-800 mb-8 gap-6 overflow-x-auto scroller-hidden">
+                <button 
+                  onClick={() => setActiveTab('site-settings')}
+                  className={`pb-4 text-base font-semibold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
+                    activeTab === 'site-settings'
+                      ? 'border-cyan-500 text-cyan-400 font-bold' 
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Globe className="w-5 h-5" />
+                  Ajustes do site
+                </button>
+                <button 
+                  onClick={() => setActiveTab('perfil')}
+                  className={`pb-4 text-base font-semibold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
+                    activeTab === 'perfil'
+                      ? 'border-cyan-500 text-cyan-400 font-bold' 
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <User className="w-5 h-5" />
+                  Perfil
+                </button>
+                <button 
+                  onClick={() => setActiveTab('database')}
+                  className={`pb-4 text-base font-semibold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
+                    activeTab === 'database' || activeTab === 'schema' || activeTab === 'env'
+                      ? 'border-cyan-500 text-cyan-400 font-bold' 
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Terminal className="w-5 h-5" />
+                  Sistema e Diagnóstico
+                </button>
+              </div>
+
+              {/* ABA: AJUSTES DO SITE */}
+              {activeTab === 'site-settings' && (
+                <div className="space-y-8 animate-fadeIn">
                   <div className="bg-slate-800/20 p-8 rounded-3xl border border-slate-700/30">
                     <div className="flex items-center gap-4 mb-8">
                       <div className="p-3 bg-cyan-500/10 rounded-2xl">
@@ -1391,7 +1771,7 @@ export default function AdminPage() {
                               <input 
                                 type="text" 
                                 value={siteSettings.telefone}
-                                onChange={(e) => setSiteSettings({...siteSettings, phone: e.target.value})}
+                                onChange={(e) => setSiteSettings({...siteSettings, telefone: e.target.value})}
                                 className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 pl-12 pr-4 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
                                 placeholder="(11) 3233-4444"
                               />
@@ -1471,6 +1851,24 @@ export default function AdminPage() {
                         </div>
                       </div>
 
+                      {/* Seção 4: Horários de Funcionamento */}
+                      <div className="pt-4 border-t border-slate-800/50">
+                        <h4 className="text-xs font-black text-cyan-500/50 uppercase tracking-[0.2em] mb-6">Funcionamento</h4>
+                        <div className="space-y-2">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Horário de Funcionamento</label>
+                          <div className="relative group">
+                            <Clock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500 group-focus-within:text-emerald-400 transition-colors" />
+                            <input 
+                              type="text" 
+                              value={siteSettings.horario_funcionamento || ''}
+                              onChange={(e) => setSiteSettings({...siteSettings, horario_funcionamento: e.target.value})}
+                              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 pl-12 pr-4 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
+                              placeholder="Segunda a Sexta: 08:00 às 18:00"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="pt-8 flex justify-end">
                         <button 
                           type="submit"
@@ -1495,42 +1893,8 @@ export default function AdminPage() {
                 </div>
               )}
 
-          {activeMenu === 'Configurações' && (
-            <div className="max-w-5xl animate-fadeIn">
-              {/* Header */}
-              <div className="mb-10">
-                <h2 className="text-3xl font-bold text-white mb-2">Painel de Configurações Técnicas</h2>
-                <p className="text-slate-400 text-sm">Verifique o status do servidor PHP, conexões MySQL da Hostinger e visualize tabelas físicas.</p>
-              </div>
-
-              {/* Sub-Navegação Tabulada */}
-              <div className="flex border-b border-slate-800 mb-8 gap-6 overflow-x-auto scroller-hidden">
-                <button 
-                  onClick={() => setActiveTab('database')}
-                  className={`pb-4 text-base font-semibold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
-                    activeTab === 'database' || activeTab === 'schema' || activeTab === 'env'
-                      ? 'border-cyan-500 text-cyan-400 font-bold' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Terminal className="w-5 h-5" />
-                  Sistema e Diagnóstico
-                </button>
-                <button 
-                  onClick={() => setActiveTab('perfil' as any)}
-                  className={`pb-4 text-base font-semibold flex items-center gap-2 border-b-2 transition-all shrink-0 ${
-                    activeTab === ('perfil' as any)
-                      ? 'border-cyan-500 text-cyan-400 font-bold' 
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <User className="w-5 h-5" />
-                  Meu Perfil
-                </button>
-              </div>
-
               {/* ABA: MEU PERFIL (CRUD COMPLETO DO USUÁRIO LOGADO) */}
-              {activeTab === ('perfil' as any) && (
+              {activeTab === 'perfil' && (
                 <div className="space-y-8 animate-fadeIn">
                   <div className="bg-slate-800/20 p-8 rounded-3xl border border-slate-700/30">
                     <div className="flex items-center gap-6 mb-8 pb-8 border-b border-slate-800/50">
@@ -1546,7 +1910,14 @@ export default function AdminPage() {
                       </div>
                       <div>
                         <h3 className="text-xl font-bold text-white">{userProfile.nome || 'Carregando...'}</h3>
-                        <p className="text-slate-500 text-sm">@{userProfile.usuario} • {userProfile.nivel === 'admin' ? 'Administrador Pleno' : 'Usuário'}</p>
+                        <p className="text-slate-500 text-sm mb-3">@{userProfile.usuario} • {userProfile.nivel === 'admin' ? 'Administrador Pleno' : 'Usuário'}</p>
+                        <Link 
+                          to={`/perfil/${userProfile.usuario || 'admin'}`} 
+                          target="_blank"
+                          className="inline-flex items-center gap-2 text-xs bg-slate-700 hover:bg-cyan-500 hover:text-slate-900 text-white px-3 py-1.5 rounded-lg transition-colors font-medium"
+                        >
+                          Ver Perfil Público
+                        </Link>
                       </div>
                     </div>
 
@@ -1572,14 +1943,57 @@ export default function AdminPage() {
                             placeholder="(11) 99999-9999"
                           />
                         </div>
+                        <div className="md:col-span-2">
+                          <ImageUploader 
+                            label="Avatar (Imagem de Perfil)" 
+                            value={userProfile.avatar || ''} 
+                            onChange={(val) => setUserProfile({...userProfile, avatar: val})} 
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <ImageUploader 
+                            label="Capa do Perfil" 
+                            value={userProfile.capa || ''} 
+                            onChange={(val) => setUserProfile({...userProfile, capa: val})} 
+                          />
+                        </div>
                         <div className="space-y-2 md:col-span-2">
-                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">URL do Avatar (Imagem)</label>
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Especialidade / Cargo (Ex: Neuropsicopedagoga)</label>
                           <input 
                             type="text" 
-                            value={userProfile.avatar || ''}
-                            onChange={(e) => setUserProfile({...userProfile, avatar: e.target.value})}
+                            value={userProfile.especialidade || ''}
+                            onChange={(e) => setUserProfile({...userProfile, especialidade: e.target.value})}
                             className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 px-5 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
-                            placeholder="https://..."
+                            placeholder="Especialidade"
+                          />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Minibiografia (Bio)</label>
+                          <textarea 
+                            value={userProfile.bio || ''}
+                            onChange={(e) => setUserProfile({...userProfile, bio: e.target.value})}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 px-5 text-white focus:outline-none focus:border-cyan-500/50 transition-all min-h-[120px]"
+                            placeholder="Escreva sobre sua formação e experiência..."
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Instagram (URL ou @)</label>
+                          <input 
+                            type="text" 
+                            value={userProfile.instagram || ''}
+                            onChange={(e) => setUserProfile({...userProfile, instagram: e.target.value})}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 px-5 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
+                            placeholder="https://instagram.com/..."
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">LinkedIn (URL)</label>
+                          <input 
+                            type="text" 
+                            value={userProfile.linkedin || ''}
+                            onChange={(e) => setUserProfile({...userProfile, linkedin: e.target.value})}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 px-5 text-white focus:outline-none focus:border-cyan-500/50 transition-all"
+                            placeholder="https://linkedin.com/in/..."
                           />
                         </div>
                         <div className="space-y-2 md:col-span-2 pt-4 border-t border-slate-800/30">
@@ -1618,6 +2032,36 @@ export default function AdminPage() {
                         </button>
                       </div>
                     </form>
+                    
+                    {/* Log Dashboard */}
+                    {profileDiagnosticLogs.length > 0 && (
+                      <div className="mt-8 bg-slate-950 p-6 rounded-2xl border border-slate-800">
+                        <div className="flex items-center gap-2 mb-4">
+                          <Activity className="w-5 h-5 text-cyan-500" />
+                          <h4 className="text-white font-bold">Diagnostic Dashboard (Profile CRUD)</h4>
+                          <button 
+                            onClick={() => setProfileDiagnosticLogs([])}
+                            type="button"
+                            className="ml-auto text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded"
+                          >
+                            Limpar
+                          </button>
+                        </div>
+                        <div className="bg-black/50 p-4 rounded-xl font-mono text-[11px] md:text-xs overflow-auto max-h-[300px] text-slate-400 space-y-2">
+                          {profileDiagnosticLogs.map((log, i) => (
+                            <div key={i} className="border-b border-slate-800/50 pb-2 break-all">
+                              {log.includes('ERRO') || log.includes('Exceção') ? (
+                                <span className="text-rose-400">{log}</span>
+                              ) : log.includes('Diagnóstico BD') || log.includes('Status da API') || log.includes('Resposta da API') ? (
+                                <span className="text-cyan-400">{log}</span>
+                              ) : (
+                                <span>{log}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2017,17 +2461,11 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Link da Imagem de Capa (URL)</label>
-                    <input 
-                      type="url"
-                      required
-                      value={prodImage}
-                      onChange={(e) => setProdImage(e.target.value)}
-                      placeholder="https://images.unsplash.com/..."
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-cyan-500 focus:outline-none transition-colors"
-                    />
-                  </div>
+                  <ImageUploader 
+                    label="Imagem de Capa do Produto" 
+                    value={prodImage} 
+                    onChange={setProdImage} 
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Descrição Curta</label>
@@ -2170,17 +2608,11 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">URL da Imagem Científica de Destaque</label>
-                    <input 
-                      type="url"
-                      required
-                      value={blogImage}
-                      onChange={(e) => setBlogImage(e.target.value)}
-                      placeholder="https://images.unsplash.com/..."
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:border-cyan-500 focus:outline-none transition-colors"
-                    />
-                  </div>
+                  <ImageUploader 
+                    label="Imagem Científica de Destaque" 
+                    value={blogImage} 
+                    onChange={setBlogImage} 
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Resumo Geral (Summary)</label>

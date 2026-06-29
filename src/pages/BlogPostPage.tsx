@@ -104,7 +104,7 @@ export default function BlogPostPage() {
     : posts.filter(p => p.id !== post.id).slice(0, 3);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800 animate-slide-up">
       <SEO 
         title={`${post.titulo} | Blog ${siteSettings.nome_clinica || 'Neuropsico Alerta'}`}
         description={post.resumo}
@@ -149,15 +149,15 @@ export default function BlogPostPage() {
             </p>
 
             {/* Author Info */}
-            <div className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm inline-flex">
-              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-lg shadow-sm">
+            <Link to={`/perfil/admin`} className="flex items-center gap-4 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm inline-flex hover:bg-cyan-50 hover:border-cyan-200 transition-colors group">
+              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-lg shadow-sm group-hover:scale-105 transition-transform">
                 {post.autor_nome.charAt(0)}
               </div>
               <div>
-                <p className="text-slate-800 font-bold">{post.autor_nome}</p>
+                <p className="text-slate-800 font-bold group-hover:text-cyan-700 transition-colors">{post.autor_nome}</p>
                 <p className="text-xs text-slate-500">{post.autor_cargo}</p>
               </div>
-            </div>
+            </Link>
           </header>
 
           {/* Featured Image */}
@@ -259,13 +259,22 @@ export default function BlogPostPage() {
                 <Share2 className="w-4 h-4" /> Compartilhar:
               </span>
               <div className="flex gap-2">
-                <button className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-blue-50 hover:text-blue-600 transition-colors">
+                <button 
+                  onClick={() => window.open(`https://www.facebook.com/sharer/sharer.php?u=${window.location.href}`, '_blank')}
+                  className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-blue-50 hover:text-blue-600 transition-colors cursor-pointer"
+                >
                   <Facebook className="w-4 h-4" />
                 </button>
-                <button className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-sky-50 hover:text-sky-500 transition-colors">
+                <button 
+                  onClick={() => window.open(`https://twitter.com/intent/tweet?url=${window.location.href}&text=${encodeURIComponent(post.titulo)}`, '_blank')}
+                  className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-sky-50 hover:text-sky-500 transition-colors cursor-pointer"
+                >
                   <Twitter className="w-4 h-4" />
                 </button>
-                <button className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-blue-50 hover:text-blue-700 transition-colors">
+                <button 
+                  onClick={() => window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${window.location.href}`, '_blank')}
+                  className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+                >
                   <Linkedin className="w-4 h-4" />
                 </button>
               </div>

@@ -121,14 +121,25 @@ export default function StorePage() {
   const filteredProducts = products.filter(product => {
     const matchesTab = activeTab === 'Todos' || 
                       (activeTab === 'E-books' && product.tipo === 'E-book') || 
-                      (activeTab === 'Jogos' && product.type === 'Jogo');
+                      (activeTab === 'Jogos' && product.tipo === 'Jogo');
     const matchesSearch = product.titulo.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           product.descricao.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesTab && matchesSearch;
   });
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const productsPerPage = 6;
+  const totalPages = Math.ceil(filteredProducts.length / productsPerPage);
+  const indexOfLastProduct = currentPage * productsPerPage;
+  const indexOfFirstProduct = indexOfLastProduct - productsPerPage;
+  const currentProducts = filteredProducts.slice(indexOfFirstProduct, indexOfLastProduct);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchQuery]);
+
   return (
-    <div className="min-h-screen bg-white flex flex-col font-sans text-slate-800">
+    <div className="min-h-screen bg-white flex flex-col font-sans text-slate-800 animate-slide-up">
       <SEO 
         title={`Loja | ${siteSettings.nome_clinica || 'Neuropsico Alerta'}`} 
         description="Recursos especializados, jogos educativos e e-books criados para auxiliar no desenvolvimento cognitivo e emocional."
@@ -190,71 +201,105 @@ export default function StorePage() {
           
           {/* Product Grid - Matching Services Section Style */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-            {filteredProducts.map((product) => (
-              <Link to={`/loja/${product.id}`} key={product.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
-                <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
-                  <img 
-                    src={product.imagem} 
-                    alt={product.titulo} 
-                    loading="lazy"
-                    className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-500 shadow-sm"
-                  />
-                  <div className="absolute top-6 left-6 flex flex-col gap-2">
-                    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm ${
-                      product.type === 'E-book' 
-                        ? 'bg-blue-50 text-blue-600 border border-blue-100' 
-                        : 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-                    }`}>
-                      {product.type === 'E-book' ? <BookOpen className="w-3.5 h-3.5" /> : <Puzzle className="w-3.5 h-3.5" />}
-                      {product.tipo}
-                    </span>
-                  </div>
-                </div>
-                
-                <div className="p-5 sm:p-8 flex flex-col flex-grow">
-                  <div className="flex flex-wrap gap-2 mb-4">
-                    {product.tags.map((badge, idx) => (
-                      <span key={idx} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
-                        {badge}
+            {currentProducts.length > 0 ? (
+              currentProducts.map((product) => (
+                <Link to={`/loja/${product.id}`} key={product.id} className="bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group flex flex-col">
+                  <div className="relative h-48 sm:h-56 overflow-hidden bg-slate-50 p-4">
+                    <img 
+                      src={product.imagem} 
+                      alt={product.titulo} 
+                      loading="lazy"
+                      className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-500 shadow-sm"
+                    />
+                    <div className="absolute top-6 left-6 flex flex-col gap-2">
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm ${
+                        product.tipo === 'E-book' 
+                          ? 'bg-blue-50 text-blue-600 border border-blue-100' 
+                          : 'bg-emerald-50 text-emerald-600 border border-emerald-100'
+                      }`}>
+                        {product.tipo === 'E-book' ? <BookOpen className="w-3.5 h-3.5" /> : <Puzzle className="w-3.5 h-3.5" />}
+                        {product.tipo}
                       </span>
-                    ))}
-                  </div>
-                  
-                  <h3 className="text-xl font-bold text-slate-800 mb-3 line-clamp-2 group-hover:text-cyan-600 transition-colors">
-                    {product.titulo}
-                  </h3>
-                  <p className="text-sm sm:text-base text-slate-600 mb-6 line-clamp-2 flex-grow">{product.descricao}</p>
-                  
-                  <div className="flex items-center justify-between mt-auto pt-6 border-t border-slate-100">
-                    <span className="text-xl sm:text-2xl font-extrabold text-slate-800">
-                      {product.preco}
-                    </span>
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 group-hover:bg-blue-100 transition-colors">
-                      <ChevronRight className="w-5 h-5" />
                     </div>
                   </div>
-                </div>
-              </Link>
-            ))}
+                  
+                  <div className="p-5 sm:p-8 flex flex-col flex-grow">
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      {product.tags.map((badge, idx) => (
+                        <span key={idx} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
+                          {badge}
+                        </span>
+                      ))}
+                    </div>
+                    
+                    <h3 className="text-xl font-bold text-slate-800 mb-3 line-clamp-2 group-hover:text-cyan-600 transition-colors">
+                      {product.titulo}
+                    </h3>
+                    <p className="text-sm sm:text-base text-slate-600 mb-4 line-clamp-2 flex-grow">{product.descricao}</p>
+                    
+                    <div 
+                      className="flex items-center gap-3 mb-6 hover:bg-cyan-50 p-2 rounded-xl transition-colors cursor-pointer group/author"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/perfil/admin'; }}
+                    >
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-xs shadow-sm group-hover/author:scale-110 transition-transform">
+                        {product.autor_nome?.charAt(0) || 'M'}
+                      </div>
+                      <span className="text-xs font-medium text-slate-500 group-hover/author:text-cyan-700 transition-colors">{product.autor_nome || 'Dra. Marina Silva'}</span>
+                    </div>
+                    
+                    <div className="flex items-center justify-between mt-auto pt-6 border-t border-slate-100">
+                      <span className="text-xl sm:text-2xl font-extrabold text-slate-800">
+                        {product.preco}
+                      </span>
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 group-hover:bg-blue-100 transition-colors">
+                        <ChevronRight className="w-5 h-5" />
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              ))
+            ) : (
+              <div className="col-span-1 sm:col-span-2 lg:col-span-3 py-12 text-center text-slate-500">
+                Nenhum produto encontrado.
+              </div>
+            )}
           </div>
           
           {/* Pagination - Soft Style */}
-          <div className="mt-12 sm:mt-16 flex justify-center">
-            <div className="flex items-center gap-2 sm:gap-3">
-              <button aria-label="Página anterior" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-400 hover:bg-slate-50 transition-colors" disabled>
-                <ChevronRight className="w-5 h-5 rotate-180" />
-              </button>
-              <button aria-label="Página 1" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold shadow-md">
-                1
-              </button>
-              <button aria-label="Página 2" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium transition-colors">
-                2
-              </button>
-              <button aria-label="Próxima página" className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors">
-                <ChevronRight className="w-5 h-5" />
-              </button>
+          {totalPages > 1 && (
+            <div className="mt-12 sm:mt-16 flex justify-center">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <button 
+                  aria-label="Página anterior" 
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  disabled={currentPage === 1}
+                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border transition-colors ${currentPage === 1 ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                >
+                  <ChevronRight className="w-5 h-5 rotate-180" />
+                </button>
+                
+                {Array.from({ length: totalPages }).map((_, idx) => (
+                  <button 
+                    key={idx}
+                    aria-label={`Página ${idx + 1}`}
+                    onClick={() => setCurrentPage(idx + 1)}
+                    className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center font-bold transition-colors ${currentPage === idx + 1 ? 'bg-gradient-to-r from-cyan-500 to-emerald-400 text-white shadow-md' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+                
+                <button 
+                  aria-label="Próxima página" 
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  disabled={currentPage === totalPages}
+                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border transition-colors ${currentPage === totalPages ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
           
         </div>
       </main>

@@ -41,8 +41,10 @@ export default function AboutSection() {
               ))}
             </ul>
             
-            <button className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-3.5 rounded-full bg-cyan-500 text-white font-medium hover:bg-cyan-600 transition-colors text-sm sm:text-base">
-              Conheça nossa equipe
+            <button 
+              onClick={() => document.getElementById('contato')?.scrollIntoView({ behavior: 'smooth' })}
+              className="w-full sm:w-auto px-6 sm:px-8 py-3 sm:py-3.5 rounded-full bg-cyan-500 text-white font-medium hover:bg-cyan-600 transition-colors text-sm sm:text-base cursor-pointer">
+              Fale com um especialista
             </button>
           </div>
           
