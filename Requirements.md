@@ -25,13 +25,11 @@ Este documento detalha os requisitos funcionais, o progresso do desenvolvimento 
   - O linter e compilador estão 100% operacionais, limpos de qualquer divergência ou erro de importações.
 
 ### 3. Segurança e Credenciais Administrativas
-* **Status:** Concluído e Validado (100% Alinhado e Corrigido)
-* **Mudanças Efetuadas:**
-  - Validada a criação do usuário administrador padrão (`admin`) durante o processo de boot do banco de dados na função `initDb()` no `server.ts`.
-  - O hash HMAC-SHA256 é calculado de forma dinâmica ou estática usando a chave de assinatura padrão do token JWT (`secret_key_neuro_2026_jwt!`), resultando exatamente no hash correspondente e seguro da senha `'neuro2026'`: `bf83a0050df06a928ba4953c8ee8b30dc74e64f899cf4ee1f09282362b665fa0`.
-  - **Correção de Erro de Importação SQL (Erro #1136):** Corrigido o bug na query de INSERT contida na especificação `/database_schema.sql` em que a contagem de colunas declarada (4 colunas) divergia dos 3 valores listados. O valor padrão `'admin'` para o nível de acesso foi explicitamente incluído no script SQL, eliminando permanentemente a falha estrutural de bancos puristamente relacionais.
-  - **Sincronia Estrutural Completa:** Incluída a tabela `site_settings` de forma modular ao fim do `/database_schema.sql` com seus seeds corretos, permitindo que o usuário exporte ou importe a estrutura idêntica na Hostinger sem lacunas operacionais.
-  - Esta entrada está formalizada tanto no esquema estrutural `/database_schema.sql` quanto no script de bootstrapping no Node.js (`server.ts`).
+* **Status:** Revisado em 28/12/2026
+* **Regras em vigor:**
+  - Não há senha nem chave padrão. `JWT_SECRET` (mínimo de 32 caracteres) é obrigatório no `.env`.
+  - O primeiro administrador é criado a partir de `ADMIN_USER` e `ADMIN_PASSWORD` (mínimo de 12 caracteres).
+  - Senhas armazenadas com bcrypt. Login limitado a 5 falhas por IP a cada 15 minutos.
 
 ### 4. Correção do Crash no Diagnóstico de Conexão MySQL
 * **Status:** Concluído e Estabilizado (100% Anti-Falhas)
