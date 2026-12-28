@@ -199,7 +199,6 @@ export default function AdminPage() {
     linkedin: ''
   });
 
-  const [profileDiagnosticLogs, setProfileDiagnosticLogs] = useState<string[]>([]);
   const [isLoadingMain, setIsLoadingMain] = useState(false);
   
   // Estado para notificações (Toast) customizadas
@@ -473,9 +472,13 @@ export default function AdminPage() {
         cache: 'no-cache',
         headers: { 'Authorization': `Bearer ${adminToken}` }
       });
+      // Token recusado pela API: encerrar a sessão
+      if (profileRes.status === 401 || profileRes.status === 403) {
+        handleLogout();
+        return;
+      }
       if (profileRes.ok) {
         const data = await profileRes.json();
-        console.log('Dados do perfil carregados:', data);
         if (data) setUserProfile(data);
       }
     } catch (e) {
@@ -507,7 +510,9 @@ export default function AdminPage() {
     setIsTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch('/api/db-test');
+      const response = await fetch('/api/db-test', {
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
@@ -799,15 +804,6 @@ export default function AdminPage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newLogs: string[] = [];
-    const addLog = (msg: string) => {
-      newLogs.push(`[${new Date().toLocaleTimeString()}] ${msg}`);
-      setProfileDiagnosticLogs([...newLogs]);
-    };
-    
-    addLog(`Iniciando atualização de perfil...`);
-    addLog(`Dados enviados para a API: ${JSON.stringify(userProfile)}`);
-    
     setIsSaving(true);
     try {
       const res = await fetch('/api/admin/profile', {
@@ -824,39 +820,20 @@ export default function AdminPage() {
       try {
         responseData = await res.json();
       } catch (err) {
-        addLog(`Aviso: não foi possível fazer parse do JSON da resposta. ${err}`);
+        console.warn('Resposta da API sem JSON:', err);
       }
-      
-      addLog(`Status da API: ${res.status} ${res.statusText}`);
-      addLog(`Resposta da API: ${JSON.stringify(responseData)}`);
       
       if (res.ok) {
         showNotification('success', "Seu perfil foi atualizado com sucesso no sistema!");
-        addLog(`Atualização na UI com loadData()...`);
+        setUserProfile((current: any) => ({ ...current, password: '' }));
         await loadData();
-        addLog(`loadData() finalizado.`);
       } else {
-        addLog(`ERRO: A API retornou falha. Detalhes acima.`);
+        showNotification('error', responseData.error || "Erro ao atualizar dados do perfil.");
       }
-      
-      // Chamando diagnostic para verificar banco
-      addLog(`Verificando integridade no banco de dados com /api/admin/profile/diagnostic...`);
-      try {
-        const diagRes = await fetch('/api/admin/profile/diagnostic', {
-          headers: { 'Authorization': `Bearer ${adminToken}` }
-        });
-        const diagData = await diagRes.json();
-        addLog(`Diagnóstico BD: ${JSON.stringify(diagData)}`);
-      } catch (diagErr: any) {
-        addLog(`Erro ao chamar endpoint diagnóstico: ${diagErr.message}`);
-      }
-
-    } catch (e: any) {
-      addLog(`Exceção detectada: ${e.message}`);
+    } catch (e) {
       showNotification('error', "Erro ao atualizar dados do perfil.");
     } finally {
       setIsSaving(false);
-      addLog(`Processo de atualização finalizado.`);
     }
   };
 
@@ -2034,34 +2011,6 @@ export default function AdminPage() {
                     </form>
                     
                     {/* Log Dashboard */}
-                    {profileDiagnosticLogs.length > 0 && (
-                      <div className="mt-8 bg-slate-950 p-6 rounded-2xl border border-slate-800">
-                        <div className="flex items-center gap-2 mb-4">
-                          <Activity className="w-5 h-5 text-cyan-500" />
-                          <h4 className="text-white font-bold">Diagnostic Dashboard (Profile CRUD)</h4>
-                          <button 
-                            onClick={() => setProfileDiagnosticLogs([])}
-                            type="button"
-                            className="ml-auto text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded"
-                          >
-                            Limpar
-                          </button>
-                        </div>
-                        <div className="bg-black/50 p-4 rounded-xl font-mono text-[11px] md:text-xs overflow-auto max-h-[300px] text-slate-400 space-y-2">
-                          {profileDiagnosticLogs.map((log, i) => (
-                            <div key={i} className="border-b border-slate-800/50 pb-2 break-all">
-                              {log.includes('ERRO') || log.includes('Exceção') ? (
-                                <span className="text-rose-400">{log}</span>
-                              ) : log.includes('Diagnóstico BD') || log.includes('Status da API') || log.includes('Resposta da API') ? (
-                                <span className="text-cyan-400">{log}</span>
-                              ) : (
-                                <span>{log}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
@@ -2248,7 +2197,7 @@ export default function AdminPage() {
                             { name: 'id', tipo: 'INT', key: 'PRIMARY KEY', extra: 'AUTO_INCREMENT', desc: 'Chave ID única' },
                             { name: 'nome', tipo: 'VARCHAR(100)', key: '', extra: 'NOT NULL', desc: 'Nome completo do administrador' },
                             { name: 'usuario', tipo: 'VARCHAR(50)', key: 'UNIQUE', extra: 'NOT NULL', desc: 'Login do admin para login' },
-                            { name: 'senha_hash', tipo: 'VARCHAR(64)', key: '', extra: 'HMAC-SHA256', desc: 'Criptografia de extrema segurança' },
+                            { name: 'senha_hash', tipo: 'VARCHAR(255)', key: '', extra: 'bcrypt', desc: 'Criptografia de extrema segurança' },
                             { name: 'nivel', tipo: 'VARCHAR(20)', key: '', extra: "DEFAULT 'admin'", desc: 'Nível de permissão interna' }
                           ],
                           prestadores: [
@@ -2363,7 +2312,7 @@ export default function AdminPage() {
 
                     <div className="pt-4 border-t border-slate-800/50">
                       <span className="text-slate-500"># Token JWT do Painel Administrativo</span>
-                      <p className="mt-1"><span className="text-cyan-400 font-bold">JWT_SECRET</span>=<span className="text-emerald-300">"secret_key_neuro_2026_jwt!"</span> <span className="text-slate-500 ml-4"># Chave para criptografar acessos admin</span></p>
+                      <p className="mt-1"><span className="text-cyan-400 font-bold">JWT_SECRET</span>=<span className="text-emerald-300">"chave_aleatoria_com_32_caracteres_ou_mais"</span> <span className="text-slate-500 ml-4"># Chave para criptografar acessos admin</span></p>
                     </div>
                   </div>
 

@@ -1,0 +1,5 @@
+# Nenhum script pode ser executado nesta pasta
+Options -Indexes -ExecCGI
+<FilesMatch "(?i)\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)(\.|$)">
+  Require all denied
+</FilesMatch>

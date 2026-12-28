@@ -15,6 +15,7 @@ DROP TABLE IF EXISTS `blog_posts`;
 DROP TABLE IF EXISTS `produtos`;
 DROP TABLE IF EXISTS `site_settings`;
 DROP TABLE IF EXISTS `usuarios`;
+DROP TABLE IF EXISTS `login_tentativas`;
 
 -- -------------------------------------------------------------------------
 -- 1. TABELA: usuarios (Administradores do Painel)
@@ -23,17 +24,26 @@ CREATE TABLE IF NOT EXISTS `usuarios` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `nome` VARCHAR(100) NOT NULL,
   `usuario` VARCHAR(50) NOT NULL UNIQUE,
-  `senha_hash` VARCHAR(64) NOT NULL, -- Senha criptografada via HMAC-SHA256
+  `senha_hash` VARCHAR(255) NOT NULL, -- bcrypt
+  `avatar` LONGTEXT DEFAULT NULL,
+  `capa` LONGTEXT DEFAULT NULL,
+  `telefone` VARCHAR(30) DEFAULT NULL,
   `nivel` VARCHAR(20) DEFAULT 'admin',
+  `bio` TEXT DEFAULT NULL,
+  `especialidade` VARCHAR(150) DEFAULT NULL,
+  `instagram` VARCHAR(150) DEFAULT NULL,
+  `linkedin` VARCHAR(150) DEFAULT NULL,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Inserção de credenciais padrão (Senha 'neuro2026' com hash HMAC-SHA256 usando chave secreta padrão 'secret_key_neuro_2026_jwt!')
--- No PHP ou Node, a senha deve ser gerada usando: hash_hmac('sha256', 'neuro2026', 'secret_key_neuro_2026_jwt!')
--- Para fins de portabilidade e segurança inicial, inserimos as credenciais de admin
-INSERT INTO `usuarios` (`nome`, `usuario`, `senha_hash`, `nivel`) 
-VALUES ('Dra. Marina Silva', 'admin', 'bf83a0050df06a928ba4953c8ee8b30dc74e64f899cf4ee1f09282362b665fa0', 'admin')
-ON DUPLICATE KEY UPDATE `nome` = `nome`;
+-- Nenhuma credencial é inserida por este script. O primeiro administrador é criado
+-- pela aplicação a partir de ADMIN_USER e ADMIN_PASSWORD definidos no .env.
+CREATE TABLE IF NOT EXISTS `login_tentativas` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `ip` VARCHAR(45) NOT NULL,
+  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX (`ip`, `criado_em`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
 -- -------------------------------------------------------------------------

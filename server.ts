@@ -3,14 +3,20 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const app = express();
 const PORT = 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'secret_key_neuro_2026_jwt!';
+const JWT_SECRET = process.env.JWT_SECRET || '';
+if (JWT_SECRET.length < 32 || JWT_SECRET === 'secret_key_neuro_2026_jwt!') {
+  console.error('Defina JWT_SECRET no .env com pelo menos 32 caracteres aleatórios.');
+  process.exit(1);
+}
+const MIN_PASSWORD_LENGTH = 12;
+const loginFailures = new Map<string, { count: number; since: number }>();
 
 // --- DATABASE STATE ---
 let isDbConnected = false;
@@ -50,7 +56,6 @@ async function validateAuth(req: any, res: any, next: any) {
   
   try {
     const decoded: any = jwt.verify(token, JWT_SECRET);
-    console.log('Decoded token:', decoded);
     req.user = decoded;
     next();
   } catch (err) {
@@ -68,20 +73,23 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(400).json({ error: 'Usuário e senha são obrigatórios.' });
   }
 
+  // Limite: 5 falhas por IP a cada 15 minutos
+  const ip = req.socket.remoteAddress || '';
+  let failures = loginFailures.get(ip);
+  if (failures && Date.now() - failures.since > 15 * 60 * 1000) failures = undefined;
+  if (failures && failures.count >= 5) {
+    return res.status(429).json({ error: 'Muitas tentativas. Aguarde 15 minutos.' });
+  }
+
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM usuarios WHERE usuario = ? LIMIT 1', [username]);
 
     if (rows.length > 0) {
       const dbUser = rows[0];
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update(password);
-      const computedHash = hmac.digest('hex');
-
-      if (computedHash === dbUser.senha_hash) {
-        console.log('Login successful for user:', dbUser.usuario, 'with ID:', dbUser.id);
+      if (await bcrypt.compare(String(password), dbUser.senha_hash)) {
+        loginFailures.delete(ip);
         const token = jwt.sign({ id: dbUser.id, user: dbUser.usuario }, JWT_SECRET, { expiresIn: '24h' });
-        console.log('Generated token for user ID:', dbUser.id);
         return res.json({
           success: true,
           msg: 'Login realizado com sucesso!',
@@ -89,12 +97,9 @@ app.post('/api/auth/login', async (req, res) => {
           name: dbUser.nome,
           token
         });
-      } else {
-        console.log('Password hash mismatch for user:', dbUser.usuario);
-        console.log('Computed hash:', computedHash);
-        console.log('DB hash:', dbUser.senha_hash);
       }
     }
+    loginFailures.set(ip, { count: (failures?.count || 0) + 1, since: failures?.since || Date.now() });
     return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
   } catch (err: any) {
     console.error("DB login check failed:", err);
@@ -168,26 +173,6 @@ app.post('/api/admin/site-settings', validateAuth, async (req, res) => {
   }
 });
 
-app.get('/api/admin/profile/diagnostic', validateAuth, async (req: any, res) => {
-  try {
-    const db = await getDb();
-    // Check current database state for the user
-    const [rows]: any = await db.execute('SELECT * FROM usuarios WHERE id = ?', [req.user.id]);
-    
-    // Check table structure
-    const [columns]: any = await db.execute('SHOW COLUMNS FROM usuarios');
-    
-    return res.json({
-        user_id: req.user.id,
-        user_from_token: req.user,
-        database_user_record: rows[0] || null,
-        table_columns: columns
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'Erro de diagnóstico.', details: err.message });
-  }
-});
-
 // Profile
 app.get('/api/admin/profile', validateAuth, async (req: any, res) => {
   try {
@@ -219,19 +204,18 @@ app.get('/api/profile/:username', async (req, res) => {
 
 app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
   const input = req.body;
-  console.log('API POST /api/admin/profile received input:', JSON.stringify(input, null, 2));
-  console.log('User ID from token:', req.user.id);
+  if (input.password && String(input.password).length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.` });
+  }
   try {
     const db = await getDb();
 
     // Get old values for synchronization
     const [oldRows]: any = await db.execute('SELECT nome, especialidade FROM usuarios WHERE id = ?', [req.user.id]);
-    console.log('Old user values:', oldRows[0]);
     const oldName = oldRows[0]?.nome;
     const oldCargo = oldRows[0]?.especialidade;
 
     const allowedFields = ['nome', 'avatar', 'capa', 'telefone', 'bio', 'especialidade', 'instagram', 'linkedin'];
-    console.log('Allowed fields:', allowedFields);
     const fields: string[] = [];
     const params: any[] = [];
 
@@ -239,32 +223,24 @@ app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
       if (input.hasOwnProperty(field)) {
         fields.push(`${field} = ?`);
         params.push(input[field]);
-        console.log(`Adding field: ${field} = ${input[field]}`);
       }
     }
     
     if (input.password) {
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update(input.password);
       fields.push("senha_hash = ?");
-      params.push(hmac.digest('hex'));
-      console.log('Adding field: senha_hash (updated)');
+      params.push(await bcrypt.hash(String(input.password), 12));
     }
     
     if (fields.length === 0) {
-        console.log('No fields to update.');
         return res.status(400).json({ error: 'Nenhum campo para atualizar.' });
     }
 
     params.push(req.user.id);
     const sql = `UPDATE usuarios SET ${fields.join(', ')} WHERE id = ?`;
-    console.log('Executing SQL:', sql, 'with params:', params);
     
     const [result]: any = await db.execute(sql, params);
-    console.log('Update result:', result);
     
     if (result.affectedRows === 0) {
-        console.log('No rows updated.');
         return res.status(404).json({ error: 'Perfil não encontrado para atualização.' });
     }
 
@@ -631,7 +607,7 @@ app.delete('/api/admin/newsletter/:id', validateAuth, async (req, res) => {
   }
 });
 
-app.get('/api/db-test', async (req, res) => {
+app.get('/api/db-test', validateAuth, async (req, res) => {
   try {
     const db = await getDb();
     await db.execute('SELECT 1');
@@ -696,7 +672,7 @@ async function initDb() {
       \`id\` INT AUTO_INCREMENT PRIMARY KEY,
       \`nome\` VARCHAR(100) NOT NULL,
       \`usuario\` VARCHAR(50) NOT NULL UNIQUE,
-      \`senha_hash\` VARCHAR(64) NOT NULL,
+      \`senha_hash\` VARCHAR(255) NOT NULL,
       \`avatar\` VARCHAR(255) DEFAULT NULL,
       \`telefone\` VARCHAR(30) DEFAULT NULL,
       \`nivel\` VARCHAR(20) DEFAULT 'admin',
@@ -786,6 +762,10 @@ async function initDb() {
     } catch (e) { /* Coluna nivel já existe ou ignore */ }
 
     try {
+      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `capa` LONGTEXT DEFAULT NULL');
+    } catch (e) { /* ignore */ }
+
+    try {
       await db.execute('ALTER TABLE `usuarios` ADD COLUMN `bio` TEXT DEFAULT NULL AFTER `nivel`');
     } catch (e) { /* ignore */ }
 
@@ -853,26 +833,18 @@ async function initDb() {
       await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT');
     } catch (e) { /* ignore */ }
 
-    // Seed default admin
+    try {
+      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL');
+    } catch (e) { /* ignore */ }
+
+    // O primeiro administrador só é criado com uma senha definida no .env
     const [users]: any = await db.execute('SELECT COUNT(*) as count FROM usuarios');
-    if (users[0].count === 0) {
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update('neuro2026');
-      const passHash = hmac.digest('hex');
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+    if (users[0].count === 0 && adminPassword.length >= MIN_PASSWORD_LENGTH) {
       await db.execute(
-        'INSERT INTO usuarios (nome, usuario, senha_hash, avatar, telefone, bio, especialidade, instagram, linkedin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ['Dra. Marina Silva', 'admin', passHash, 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=300', '(11) 99999-8888', 'Especialista dedicada ao desenvolvimento cognitivo, emocional e de aprendizagem, com foco em atendimento personalizado e estratégias baseadas em evidências científicas para transformação e desenvolvimento neurológico e educacional de crianças e adolescentes.', 'Neuropsicopedagoga', 'marina_neuro', 'marina-silva']
+        'INSERT INTO usuarios (nome, usuario, senha_hash, especialidade) VALUES (?, ?, ?, ?)',
+        ['Dra. Andreia Britto', process.env.ADMIN_USER || 'admin', await bcrypt.hash(adminPassword, 12), 'Neuropsicopedagoga']
       );
-    } else {
-      // Garantir que haja dados preenchidos no bio se estiver vazio
-      try {
-        await db.execute('UPDATE usuarios SET bio = ?, especialidade = ?, instagram = ?, linkedin = ? WHERE usuario = "admin" AND bio IS NULL', [
-          'Especialista dedicada ao desenvolvimento cognitivo, emocional e de aprendizagem, com foco em atendimento personalizado e estratégias baseadas em evidências científicas para transformação e desenvolvimento neurológico e educacional de crianças e adolescentes.', 
-          'Neuropsicopedagoga',
-          'marina_neuro',
-          'marina-silva'
-        ]);
-      } catch (e) { /* ignore */ }
     }
 
     // Seed site settings

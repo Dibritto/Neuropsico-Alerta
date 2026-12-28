@@ -10,7 +10,13 @@
 // -------------------------------------------------------------------------
 // 1. Cabeçalhos de Segurança, Controle de Acesso e CORS
 // -------------------------------------------------------------------------
-header("Access-Control-Allow-Origin: *");
+// API de mesma origem: nenhum cabeçalho Access-Control-Allow-Origin é enviado.
+ini_set('display_errors', '0');
+set_exception_handler(function ($e) {
+    error_log('[api] ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(["error" => "Erro interno no servidor."]);
+});
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-User-Ip");
 header("Content-Type: application/json; charset=UTF-8");
@@ -58,7 +64,17 @@ $db_host = isset($_ENV['DB_HOST']) ? $_ENV['DB_HOST'] : 'localhost';
 $db_name = isset($_ENV['DB_NAME']) ? $_ENV['DB_NAME'] : 'u539840995_neuro';
 $db_user = isset($_ENV['DB_USER']) ? $_ENV['DB_USER'] : 'root';
 $db_pass = isset($_ENV['DB_PASS']) ? $_ENV['DB_PASS'] : '';
-$jwt_secret = isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : 'secret_key_neuro_2026_jwt!';
+// Sem valor padrão: a chave precisa existir no .env do servidor.
+$jwt_secret = isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : '';
+define('MIN_PASSWORD_LENGTH', 12);
+
+function requireJwtSecret($secret) {
+    if (strlen($secret) < 32 || $secret === 'secret_key_neuro_2026_jwt!') {
+        http_response_code(503);
+        echo json_encode(["error" => "Autenticação não configurada no servidor."]);
+        exit();
+    }
+}
 
 // -------------------------------------------------------------------------
 // 3. Conexão com Banco de Dados via PDO com Prepared Statements
@@ -104,7 +120,7 @@ function autoSeedDatabase($pdo) {
           `id` INT AUTO_INCREMENT PRIMARY KEY,
           `nome` VARCHAR(100) NOT NULL,
           `usuario` VARCHAR(50) NOT NULL UNIQUE,
-          `senha_hash` VARCHAR(64) NOT NULL,
+          `senha_hash` VARCHAR(255) NOT NULL,
           `avatar` VARCHAR(255) DEFAULT NULL,
           `telefone` VARCHAR(30) DEFAULT NULL,
           `nivel` VARCHAR(20) DEFAULT 'admin',
@@ -169,12 +185,25 @@ function autoSeedDatabase($pdo) {
             @$pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`");
         } catch (Exception $e) { /* ignore */ }
 
+        try {
+            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL");
+        } catch (Exception $e) { /* ignore */ }
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `login_tentativas` (
+          `id` INT AUTO_INCREMENT PRIMARY KEY,
+          `ip` VARCHAR(45) NOT NULL,
+          `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          INDEX (`ip`, `criado_em`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
         // 0. Popular usuários se vazio
         $stmtUsers = $pdo->query("SELECT COUNT(*) FROM usuarios");
-        if ($stmtUsers->fetchColumn() == 0) {
-            $pass_hash = hash_hmac('sha256', 'neuro2026', isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : 'secret_key_neuro_2026_jwt!');
-            $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, avatar, telefone) VALUES (?, ?, ?, ?, ?)")
-                ->execute(['Dra. Marina Silva', 'admin', $pass_hash, 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=100', '(11) 99999-8888']);
+        $admin_pass = isset($_ENV['ADMIN_PASSWORD']) ? $_ENV['ADMIN_PASSWORD'] : '';
+        // O primeiro administrador só é criado com uma senha definida no .env
+        if ($stmtUsers->fetchColumn() == 0 && strlen($admin_pass) >= MIN_PASSWORD_LENGTH) {
+            $admin_user = !empty($_ENV['ADMIN_USER']) ? $_ENV['ADMIN_USER'] : 'admin';
+            $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash) VALUES (?, ?, ?)")
+                ->execute(['Dra. Andreia Britto', $admin_user, password_hash($admin_pass, PASSWORD_BCRYPT)]);
         }
 
         // 0B. Popular site_settings se vazio
@@ -440,9 +469,7 @@ function checkDbConnection() {
     global $pdo, $pdo_error;
     if ($pdo === null) {
         sendResponse(500, [
-            "error" => "Conexão com o banco de dados indisponível no momento.",
-            "details" => $pdo_error,
-            "tip" => "Se você está no ambiente de visualização temporário (AI Studio), certifique-se de que os dados do banco de dados estejam preenchidos no arquivo .env na raiz do projeto e que o acesso externo do MySQL esteja liberado no painel da Hostinger. Se já publicou o site na Hostinger, confirme se as credenciais do banco 'u539840995_neuro' estão configuradas corretamente no .env usando host 'localhost'."
+            "error" => "Conexão com o banco de dados indisponível no momento."
         ]);
     }
 }
@@ -668,10 +695,16 @@ function generateJWT($user_id, $username, $secret) {
 
 // Validar se o token recebido no cabeçalho 'Authorization: Bearer <token>' é válido
 function validateAuth($secret) {
+    requireJwtSecret($secret);
     $headers = getallheaders();
     $authHeader = isset($headers['Authorization']) ? $headers['Authorization'] : '';
     if (empty($authHeader) && isset($headers['authorization'])) {
         $authHeader = $headers['authorization'];
+    }
+    
+    if (empty($authHeader)) {
+        // Hospedagens com PHP via CGI/FastCGI repassam o cabeçalho por variável de ambiente
+        $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     }
     
     if (empty($authHeader) || strpos($authHeader, 'Bearer ') !== 0) {
@@ -690,12 +723,12 @@ function validateAuth($secret) {
     $validSignature = hash_hmac('sha256', $header . "." . $payload, $secret, true);
     $base64UrlSignature = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($validSignature));
     
-    if ($signature !== $base64UrlSignature) {
+    if (!hash_equals($base64UrlSignature, $signature)) {
         sendResponse(403, ["error" => "Assinatura do token inválida."]);
     }
     
-    $data = json_decode(base64_decode($payload), true);
-    if (isset($data['exp']) && $data['exp'] < time()) {
+    $data = json_decode(base64_decode(strtr($payload, '-_', '+/')), true);
+    if (!isset($data['id'], $data['exp']) || $data['exp'] < time()) {
         sendResponse(401, ["error" => "Token de autenticação expirado."]);
     }
     
@@ -723,44 +756,39 @@ $method = $_SERVER['REQUEST_METHOD'];
 if ($route === '/api/auth/login' && $method === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true);
     $user = isset($input['username']) ? trim($input['username']) : '';
-    $pass = isset($input['password']) ? trim($input['password']) : '';
+    $pass = isset($input['password']) ? (string)$input['password'] : '';
     
     if (empty($user) || empty($pass)) {
         sendResponse(400, ["error" => "Usuário e senha são obrigatórios."]);
     }
+    requireJwtSecret($jwt_secret);
+    checkDbConnection();
     
-    // 1. Verificar em banco de dados de produção
+    // Limite: 5 falhas por IP a cada 15 minutos (REMOTE_ADDR não é forjável por cabeçalho)
+    $ip = $_SERVER['REMOTE_ADDR'];
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_tentativas WHERE ip = ? AND criado_em > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
+    $stmt->execute([$ip]);
+    if ($stmt->fetchColumn() >= 5) {
+        sendResponse(429, ["error" => "Muitas tentativas. Aguarde 15 minutos."]);
+    }
+    
     $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE usuario = ? LIMIT 1");
     $stmt->execute([$user]);
     $db_user_data = $stmt->fetch();
     
-    if ($db_user_data) {
-        // Encontra o usuário na tabela. Calcula o hash SHA-256 e valida
-        $computed_hash = hash_hmac('sha256', $pass, $jwt_secret);
-        if ($computed_hash === $db_user_data['senha_hash']) {
-            $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
-            sendResponse(200, [
-                "success" => true,
-                "msg" => "Login realizado com sucesso!",
-                "username" => $db_user_data['usuario'],
-                "name" => $db_user_data['nome'],
-                "token" => $token
-            ]);
-        }
-    }
-    
-    // 2. Fallback resiliente estático (exclusivo para facilitar onboarding de dev se a tabela de usuários for vazia)
-    if ($user === 'admin' && $pass === 'neuro2026') {
-        $token = generateJWT(999, 'admin', $jwt_secret);
+    if ($db_user_data && password_verify($pass, $db_user_data['senha_hash'])) {
+        $pdo->prepare("DELETE FROM login_tentativas WHERE ip = ?")->execute([$ip]);
+        $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
         sendResponse(200, [
             "success" => true,
-            "msg" => "Login realizado com sucesso via Fallback Seguro!",
-            "username" => "admin",
-            "name" => "Dra. Marina Silva (Local)",
+            "msg" => "Login realizado com sucesso!",
+            "username" => $db_user_data['usuario'],
+            "name" => $db_user_data['nome'],
             "token" => $token
         ]);
     }
     
+    $pdo->prepare("INSERT INTO login_tentativas (ip) VALUES (?)")->execute([$ip]);
     sendResponse(401, ["error" => "Usuário ou senha inválidos."]);
 }
 
@@ -1209,59 +1237,35 @@ if (preg_match('#^/api/admin/contact-requests/(\d+)$#', $route, $matches) && $me
 if ($route === '/api/upload' && $method === 'POST') {
     validateAuth($jwt_secret);
     
-    // Fallback Redundante Compacto Base64 se a pasta /uploads não for gravável
-    if (isset($_POST['upload_base64']) || isset($_POST['foto_base64'])) {
-        $img_base64 = isset($_POST['upload_base64']) ? $_POST['upload_base64'] : $_POST['foto_base64'];
-        sendResponse(200, [
-            "success" => true, 
-            "url" => $img_base64, 
-            "msg" => "Upload realizado em formato inline de alta compatibilidade Base64."
-        ]);
+    // Somente imagens: o tipo é determinado pelo conteúdo, nunca pelo nome enviado
+    $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
+    $max_bytes = 5 * 1024 * 1024;
+    
+    if (!isset($_FILES['photo']) || $_FILES['photo']['error'] !== UPLOAD_ERR_OK) {
+        sendResponse(400, ["error" => "Nenhum arquivo recebido."]);
+    }
+    $file_tmp = $_FILES['photo']['tmp_name'];
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file_tmp);
+    if ($_FILES['photo']['size'] > $max_bytes || !isset($allowed[$mime]) || getimagesize($file_tmp) === false) {
+        sendResponse(400, ["error" => "Envie uma imagem JPG, PNG, WEBP ou GIF de até 5 MB."]);
     }
     
-    // Upload físico padrão
-    if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-        $file_tmp = $_FILES['photo']['tmp_name'];
-        $file_name = basename($_FILES['photo']['name']);
-        
-        // Gerar um nome único seguro contra sobrescritas
-        $ext = pathinfo($file_name, PATHINFO_EXTENSION);
-        $safe_name = uniqid('profile_') . '.' . $ext;
-        
-        // Diretório físico na Hostinger
-        $upload_dir = dirname(__DIR__) . '/uploads/';
-        if (!is_dir($upload_dir)) {
-            mkdir($upload_dir, 0755, true);
-        }
-        
-        $dest_path = $upload_dir . $safe_name;
-        
-        if (move_uploaded_file($file_tmp, $dest_path)) {
-            sendResponse(200, [
-                "success" => true,
-                "url" => "/uploads/" . $safe_name,
-                "msg" => "Upload físico realizado com sucesso!"
-            ]);
-        } else {
-            // Se falhar o upload físico por permissão CHMOD na Hostinger, reverte automaticamente para base64
-            $type = pathinfo($file_tmp, PATHINFO_EXTENSION);
-            $img_data = file_get_contents($file_tmp);
-            $base64_revert = 'data:image/' . $type . ';base64,' . base64_encode($img_data);
-            sendResponse(200, [
-                "success" => true, 
-                "url" => $base64_revert, 
-                "msg" => "Físico indisponível. Revertido automaticamente para codificação Base64 inline."
-            ]);
-        }
+    $safe_name = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
+    $upload_dir = dirname(__DIR__) . '/uploads/';
+    if (!is_dir($upload_dir)) {
+        mkdir($upload_dir, 0755, true);
     }
-    
-    sendResponse(400, ["error" => "Nenhum arquivo físico ou Base64 detectado para upload."]);
+    if (!move_uploaded_file($file_tmp, $upload_dir . $safe_name)) {
+        sendResponse(500, ["error" => "Não foi possível gravar o arquivo no servidor."]);
+    }
+    sendResponse(200, ["success" => true, "url" => "/uploads/" . $safe_name, "msg" => "Upload realizado com sucesso!"]);
 }
 
 // -------------------------------------------------------------------------
 // Rota dedicada para Teste de Conexão e Diagnóstico de Banco de Dados
 // -------------------------------------------------------------------------
 if ($route === '/api/db-test') {
+    validateAuth($jwt_secret);
     if ($pdo !== null) {
         try {
             // Executa uma consulta básica rápida para confirmar funcionalidade plena
@@ -1361,17 +1365,6 @@ if ($route === '/api/admin/profile' && $method === 'GET') {
     $stmt->execute([$user_data['id']]);
     $res = $stmt->fetch();
     
-    // Fallback se o usuário 999 (admin local) for solicitado mas não estiver no banco físico ainda
-    if (!$res && $user_data['id'] == 999) {
-        sendResponse(200, [
-            "id" => 999,
-            "nome" => "Dra. Marina Silva (Local)",
-            "usuario" => "admin",
-            "avatar" => "https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=100",
-            "telefone" => "(11) 99999-8888",
-            "nivel" => "admin"
-        ]);
-    }
     sendResponse(200, $res);
 }
 
@@ -1383,8 +1376,11 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
     $params = [$input['nome'], $input['avatar'], $input['telefone']];
     
     if (!empty($input['password'])) {
+        if (strlen($input['password']) < MIN_PASSWORD_LENGTH) {
+            sendResponse(400, ["error" => "A senha deve ter pelo menos " . MIN_PASSWORD_LENGTH . " caracteres."]);
+        }
         $fields[] = "senha_hash = ?";
-        $params[] = hash_hmac('sha256', $input['password'], $jwt_secret);
+        $params[] = password_hash($input['password'], PASSWORD_BCRYPT);
     }
     
     $params[] = $user_data['id'];
@@ -1506,7 +1502,7 @@ if ($route === '/api/health') {
     sendResponse(200, [
         "status" => ($pdo !== null) ? "online" : "partial", 
         "engine" => "PHP " . phpversion(), 
-        "database" => ($pdo !== null) ? "MySQL conectado via PDO" : "Desconectado: " . $pdo_error,
+        "database" => ($pdo !== null) ? "MySQL conectado via PDO" : "Desconectado",
         "timestamp" => time()
     ]);
 }
