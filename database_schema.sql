@@ -171,13 +171,6 @@ CREATE TABLE IF NOT EXISTS `vendas` (
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO `vendas` (`id`, `pedido_id`, `cliente_nome`, `cliente_email`, `produto_titulo`, `valor`, `status`) VALUES
-(1, '#1024', 'Maria Silva', 'maria.silva@email.com', 'Guia Prático: Entendendo e Apoiando Crianças com TDAH', 49.90, 'Concluído'),
-(2, '#1023', 'João Santos', 'joao.santos@email.com', 'Jogo da Memória das Emoções', 89.90, 'Pendente'),
-(3, '#1022', 'Ana Oliveira', 'ana.oli@email.com', 'Atividades Lúdicas para Dislexia', 39.90, 'Concluído'),
-(4, '#1021', 'Carlos Eduardo', 'carlos.ed@email.com', 'Quebra-cabeça Silábico', 119.90, 'Concluído'),
-(5, '#1020', 'Fernanda Lima', 'fernanda.lima@email.com', 'Guia Prático: Entendendo e Apoiando Crianças com TDAH', 49.90, 'Cancelado');
-
 
 -- -------------------------------------------------------------------------
 -- 8. TABELA: site_settings (Configurações Gerais de Identidade Visual e Contato)

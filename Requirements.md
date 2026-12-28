@@ -5,7 +5,7 @@ Este documento detalha os requisitos funcionais, o progresso do desenvolvimento 
 ## 🛠️ Objetivos Principais
 1. Fornecer um portal completo de neuropsicopedagogia, contendo Landing Page, Blog com artigos educativos, Loja para venda de materiais digitais e área administrativas para a gestão dos recursos.
 2. Garantir o correto funcionamento da área **"Ajustes do Site"** no Painel Administrativo, permitindo a atualização em tempo real de contatos, nomes, redes sociais e identidade visual do portal.
-3. Integrar fluxos transacionais integrados (simulador de faturamento via PagSeguro PIX e Cartão) para alimentar relatórios de vendas e estatísticas na plataforma.
+3. Integrar fluxos transacionais integrados (pagamento via PagBank, ainda não implementado,) para alimentar relatórios de vendas e estatísticas na plataforma.
 
 ## 📋 Status dos Requisitos
 
@@ -17,12 +17,10 @@ Este documento detalha os requisitos funcionais, o progresso do desenvolvimento 
   - O cabeçalho (`Header`), rodapé (`Footer`), página de contatos (`ContactSection`), loja (`StorePage`), detalhes de produto (`ProductDetailsPage`) e artigos do blog (`BlogPage`/`BlogPostPage`) agora consomem de forma 100% dinâmica o hook `useSiteSettings`.
   - Atualizado o método `handleUpdateSiteSettings` no `AdminPage` para atualizar instantaneamente o `SiteSettingsContext` chamando `refreshSettings` após um salvamento com sucesso.
 
-### 2. Sincronização de Vendas Realizadas (Checkout ➡️ Admin)
-* **Status:** Concluído (100% Integrado)
-* **Mudanças Efetuadas:**
-  - Criado o endpoint público `POST /api/sales` para receber e inserir novas transações provenientes do fluxo de checkout do portal.
-  - Integrada a conclusão de pagamentos do `CheckoutPage` (tanto PIX simulado quanto Cartão de Crédito) para efetuar a chamada ao back-end e reabastecer a listagem de vendas administrativas dinamicamente.
-  - O linter e compilador estão 100% operacionais, limpos de qualquer divergência ou erro de importações.
+### 2. Checkout e Vendas
+* **Status:** Pagamento online desativado em 28/12/2026
+* A simulação de PIX e cartão foi removida e `POST /api/sales` responde 503.
+* Pendente: integração com o PagBank, confirmação de pagamento pelo servidor, endereço, frete e entrega dos produtos digitais.
 
 ### 3. Segurança e Credenciais Administrativas
 * **Status:** Revisado em 28/12/2026

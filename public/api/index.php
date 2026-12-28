@@ -213,21 +213,6 @@ function autoSeedDatabase($pdo) {
                 ->execute([1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta']);
         }
 
-        // 0C. Popular vendas se vazio (Exemplos para o Dashboard)
-        $stmtVen = $pdo->query("SELECT COUNT(*) FROM vendas");
-        if ($stmtVen->fetchColumn() == 0) {
-            $vendas = [
-                ['Ana Clara Oliveira', 'ana.clara@gmail.com', 1, 'Guia Prático: TDAH', 49.90, 'Pago', 'Cartão'],
-                ['Bruno Mendes', 'bruno.m@uol.com.br', 2, 'Atividades Dislexia', 39.90, 'Pago', 'PIX'],
-                ['Carla Souza', 'carla.psico@bol.com.br', 5, 'Jogo Memória Emoções', 89.90, 'Pendente', 'Boleto'],
-                ['Daniel Ferreira', 'daniel.f@gmail.com', 7, 'Trilha Atenção e Foco', 149.90, 'Pago', 'Cartão']
-            ];
-            $stmtInsVen = $pdo->prepare("INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)");
-            foreach ($vendas as $v) {
-                $stmtInsVen->execute($v);
-            }
-        }
-
         // 1. Verificar se a tabela de produtos está vazia e popular
         $stmtProd = $pdo->query("SELECT COUNT(*) FROM produtos");
         if ($stmtProd->fetchColumn() == 0) {
@@ -1432,67 +1417,8 @@ if ($route === '/api/admin/sales/toggle-status' && $method === 'POST') {
 }
 
 if ($route === '/api/sales' && $method === 'POST') {
-    $input = json_decode(file_get_contents('php://input'), true);
-    
-    $cliente_nome = isset($input['cliente_nome']) ? trim($input['cliente_nome']) : '';
-    $cliente_email = isset($input['cliente_email']) ? trim($input['cliente_email']) : '';
-    $produtos = isset($input['produtos']) && is_array($input['produtos']) ? $input['produtos'] : [];
-    $metodo_pagamento = isset($input['metodo_pagamento']) ? $input['metodo_pagamento'] : 'PIX';
-    
-    if (empty($cliente_nome) || empty($cliente_email) || empty($produtos)) {
-        sendResponse(400, ["error" => "Dados do checkout incompletos."]);
-    }
-    
-    $inseridos = [];
-    
-    foreach ($produtos as $prod) {
-        $rawPrice = 0;
-        if (isset($prod['preco'])) {
-            if (is_string($prod['preco'])) {
-                $rawPrice = floatval(str_replace(',', '.', preg_replace('/[^\d.,]/', '', $prod['preco'])));
-            } else if (is_numeric($prod['preco'])) {
-                $rawPrice = floatval($prod['preco']);
-            }
-        }
-        
-        $produto_id = isset($prod['id']) ? intval($prod['id']) : null;
-        $produto_nome = isset($prod['titulo']) ? $prod['titulo'] : (isset($prod['nome']) ? $prod['nome'] : 'Produto sem nome');
-        
-        if ($pdo !== null) {
-            $stmt = $pdo->prepare("INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([
-                $cliente_nome,
-                $cliente_email,
-                $produto_id,
-                $produto_nome,
-                number_format($rawPrice, 2, '.', ''),
-                'Pago',
-                $metodo_pagamento
-            ]);
-            $inserted_id = $pdo->lastInsertId();
-            
-            $inseridos[] = [
-                'id' => $inserted_id,
-                'cliente_nome' => $cliente_nome,
-                'cliente_email' => $cliente_email,
-                'produto_nome' => $produto_nome,
-                'metodo_pagamento' => $metodo_pagamento,
-                'status' => 'Pago'
-            ];
-        } else {
-            // Em modo offline JSON fallback não há tabela de vendas, apenas ignorar por agora
-            $inseridos[] = [
-                'id' => time() + rand(1, 1000),
-                'cliente_nome' => $cliente_nome,
-                'cliente_email' => $cliente_email,
-                'produto_nome' => $produto_nome,
-                'metodo_pagamento' => $metodo_pagamento,
-                'status' => 'Pago (Offline)'
-            ];
-        }
-    }
-    
-    sendResponse(200, ["success" => true, "vendas" => $inseridos, "msg" => "Pedidos gerados com sucesso."]);
+    // Sem integração de pagamento, nenhuma venda pode ser registrada pelo site
+    sendResponse(503, ["error" => "Pagamento online ainda não disponível."]);
 }
 
 // -------------------------------------------------------------------------
