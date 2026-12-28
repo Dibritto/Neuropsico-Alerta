@@ -302,58 +302,9 @@ app.get('/api/admin/sales', validateAuth, async (req, res) => {
   }
 });
 
-app.post('/api/sales', async (req, res) => {
-  const { cliente_nome, cliente_email, produtos, metodo_pagamento } = req.body;
-  if (!cliente_nome || !cliente_email || !produtos || !Array.isArray(produtos)) {
-    return res.status(400).json({ error: 'Dados do checkout incompletos.' });
-  }
-
-  const inseridos: any[] = [];
-  try {
-    const db = await getDb();
-    for (const prod of produtos) {
-      let rawPrice = 0;
-      if (typeof prod.preco === 'string') {
-        rawPrice = parseFloat(prod.preco.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
-      } else if (typeof prod.preco === 'number') {
-        rawPrice = prod.preco;
-      }
-
-      const rawId = parseInt(prod.id) || null;
-      const prodName = prod.titulo || prod.nome || 'Produto sem nome';
-      const p_id = `#${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 100)}`;
-      
-      await db.execute(
-        'INSERT INTO vendas (pedido_id, cliente_nome, cliente_email, produto_id, produto_nome, produto_titulo, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          p_id,
-          cliente_nome,
-          cliente_email,
-          rawId,
-          prodName,
-          prodName,
-          rawPrice.toFixed(2),
-          'Pago',
-          metodo_pagamento || 'PIX'
-        ]
-      );
-
-      inseridos.push({
-        pedido_id: p_id,
-        cliente_nome,
-        cliente_email,
-        produto_id: rawId,
-        produto_nome: prodName,
-        valor: rawPrice.toFixed(2),
-        status: 'Pago',
-        metodo_pagamento: metodo_pagamento || 'PIX'
-      });
-    }
-    return res.json({ success: true, vendas: inseridos });
-  } catch (err: any) {
-    console.error("Erro ao registrar venda no MySQL:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao processar a venda.', details: err.message });
-  }
+app.post('/api/sales', (req, res) => {
+  // Sem integração de pagamento, nenhuma venda pode ser registrada pelo site
+  res.status(503).json({ error: 'Pagamento online ainda não disponível.' });
 });
 
 app.post('/api/admin/sales/toggle-status', validateAuth, async (req, res) => {
@@ -854,20 +805,6 @@ async function initDb() {
         'INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
       );
-    }
-
-    // Seed generic sales
-    const [salesCount]: any = await db.execute('SELECT COUNT(*) as count FROM vendas');
-    if (salesCount[0].count === 0) {
-      const sales = [
-        ['Ana Clara Oliveira', 'ana.clara@gmail.com', 1, 'Guia Prático: TDAH', 49.90, 'Pago', 'Cartão'],
-        ['Bruno Mendes', 'bruno.m@uol.com.br', 2, 'Atividades Dislexia', 39.90, 'Pago', 'PIX'],
-        ['Carla Souza', 'carla.psico@bol.com.br', 5, 'Jogo Memória Emoções', 89.90, 'Pendente', 'Boleto'],
-        ['Daniel Ferreira', 'daniel.f@gmail.com', 7, 'Trilha Atenção e Foco', 149.90, 'Pago', 'Cartão']
-      ];
-      for (const s of sales) {
-        await db.execute('INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)', s);
-      }
     }
 
     console.log('Database schema checked/initialized');
