@@ -104,10 +104,15 @@ function autoSeedDatabase($pdo) {
           `id` INT AUTO_INCREMENT PRIMARY KEY,
           `nome` VARCHAR(100) NOT NULL,
           `usuario` VARCHAR(50) NOT NULL UNIQUE,
-          `senha_hash` VARCHAR(64) NOT NULL,
-          `avatar` VARCHAR(255) DEFAULT NULL,
+          `senha_hash` VARCHAR(255) NOT NULL,
+          `avatar` LONGTEXT DEFAULT NULL,
+          `capa` LONGTEXT DEFAULT NULL,
           `telefone` VARCHAR(30) DEFAULT NULL,
           `nivel` VARCHAR(20) DEFAULT 'admin',
+          `bio` TEXT DEFAULT NULL,
+          `especialidade` VARCHAR(150) DEFAULT NULL,
+          `instagram` VARCHAR(150) DEFAULT NULL,
+          `linkedin` VARCHAR(150) DEFAULT NULL,
           `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
@@ -162,7 +167,19 @@ function autoSeedDatabase($pdo) {
         } catch (Exception $e) { /* ignore */ }
 
         try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `capa` VARCHAR(255) DEFAULT NULL AFTER `avatar`");
+            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `capa` LONGTEXT DEFAULT NULL AFTER `avatar`");
+        } catch (Exception $e) { /* ignore */ }
+
+        try {
+            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT");
+        } catch (Exception $e) { /* ignore */ }
+
+        try {
+            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `capa` LONGTEXT");
+        } catch (Exception $e) { /* ignore */ }
+
+        try {
+            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL");
         } catch (Exception $e) { /* ignore */ }
 
         try {
@@ -189,18 +206,22 @@ function autoSeedDatabase($pdo) {
             @$pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`");
         } catch (Exception $e) { /* ignore */ }
 
-        // 0. Popular usuários se vazio
+        // 0. Popular usuário admin somente se vazio e se ADMIN_USER/ADMIN_PASSWORD estiverem no .env
         $stmtUsers = $pdo->query("SELECT COUNT(*) FROM usuarios");
         if ($stmtUsers->fetchColumn() == 0) {
-            $pass_hash = hash_hmac('sha256', 'neuro2026', isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : 'secret_key_neuro_2026_jwt!');
-            $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, avatar, telefone) VALUES (?, ?, ?, ?, ?)")
-                ->execute(['Dra. Marina Silva', 'admin', $pass_hash, 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=100', '(11) 99999-8888']);
+            $seedUser = isset($_ENV['ADMIN_USER']) ? trim($_ENV['ADMIN_USER']) : '';
+            $seedPass = isset($_ENV['ADMIN_PASSWORD']) ? $_ENV['ADMIN_PASSWORD'] : '';
+            if ($seedUser !== '' && $seedPass !== '') {
+                $pass_hash = hash_hmac('sha256', $seedPass, $jwt_secret);
+                $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)")
+                    ->execute(['Dra. Andreia Britto', $seedUser, $pass_hash, 'admin', 'Neuropsicopedagoga']);
+            }
         }
 
         // 0B. Popular site_settings se vazio
         $stmtSite = $pdo->query("SELECT COUNT(*) FROM site_settings");
         if ($stmtSite->fetchColumn() == 0) {
-            $pdo->prepare("INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, phone, whatsapp, email, endereco, instagram) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            $pdo->prepare("INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 ->execute([1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta']);
         }
 
@@ -771,15 +792,11 @@ if ($route === '/api/auth/login' && $method === 'POST') {
         }
     }
     
-    // 2. Fallback resiliente estático (exclusivo para facilitar onboarding de dev se a tabela de usuários for vazia)
-    if ($user === 'admin' && $pass === 'neuro2026') {
-        $token = generateJWT(999, 'admin', $jwt_secret);
-        sendResponse(200, [
-            "success" => true,
-            "msg" => "Login realizado com sucesso via Fallback Seguro!",
-            "username" => "admin",
-            "name" => "Dra. Marina Silva (Local)",
-            "token" => $token
+    // 2. Se o banco não estiver conectado, informar claramente em vez de gerar token fantasma (id: 999)
+    if ($pdo === null) {
+        sendResponse(503, [
+            "error" => "Banco de dados indisponível. Verifique as credenciais no arquivo .env e a liberação do MySQL.",
+            "details" => $pdo_error
         ]);
     }
     
@@ -1367,11 +1384,11 @@ if ($route === '/api/admin/site-settings' && $method === 'POST') {
     $user_data = validateAuth($jwt_secret);
     $input = json_decode(file_get_contents('php://input'), true);
     
-    $stmt = $pdo->prepare("UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, phone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ? WHERE id = 1");
+    $stmt = $pdo->prepare("UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, telefone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ? WHERE id = 1");
     $stmt->execute([
-        $input['titulo_site'], $input['nome_clinica'], $input['nome_responsavel'], 
-        $input['telefone'], $input['whatsapp'], $input['email'], 
-        $input['endereco'], $input['instagram'], $input['facebook']
+        $input['titulo_site'] ?? '', $input['nome_clinica'] ?? '', $input['nome_responsavel'] ?? '', 
+        $input['telefone'] ?? '', $input['whatsapp'] ?? '', $input['email'] ?? '', 
+        $input['endereco'] ?? '', $input['instagram'] ?? '', $input['facebook'] ?? ''
     ]);
     
     sendResponse(200, ["success" => true, "msg" => "Configurações do site atualizadas com sucesso!"]);

@@ -23,16 +23,22 @@ CREATE TABLE IF NOT EXISTS `usuarios` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `nome` VARCHAR(100) NOT NULL,
   `usuario` VARCHAR(50) NOT NULL UNIQUE,
-  `senha_hash` VARCHAR(64) NOT NULL, -- Senha criptografada via HMAC-SHA256
+  `senha_hash` VARCHAR(255) NOT NULL, -- Senha criptografada via HMAC-SHA256
+  `avatar` LONGTEXT DEFAULT NULL,
+  `capa` LONGTEXT DEFAULT NULL,
+  `telefone` VARCHAR(30) DEFAULT NULL,
   `nivel` VARCHAR(20) DEFAULT 'admin',
+  `bio` TEXT DEFAULT NULL,
+  `especialidade` VARCHAR(150) DEFAULT NULL,
+  `instagram` VARCHAR(150) DEFAULT NULL,
+  `linkedin` VARCHAR(150) DEFAULT NULL,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Inserção de credenciais padrão (Senha 'neuro2026' com hash HMAC-SHA256 usando chave secreta padrão 'secret_key_neuro_2026_jwt!')
 -- No PHP ou Node, a senha deve ser gerada usando: hash_hmac('sha256', 'neuro2026', 'secret_key_neuro_2026_jwt!')
--- Para fins de portabilidade e segurança inicial, inserimos as credenciais de admin
 INSERT INTO `usuarios` (`nome`, `usuario`, `senha_hash`, `nivel`) 
-VALUES ('Dra. Marina Silva', 'admin', 'bf83a0050df06a928ba4953c8ee8b30dc74e64f899cf4ee1f09282362b665fa0', 'admin')
+VALUES ('Dra. Marina Silva', 'admin', 'a48071617f15af7a8589391c0ce4556351b551567151c2285cc4da5fab34103d', 'admin')
 ON DUPLICATE KEY UPDATE `nome` = `nome`;
 
 

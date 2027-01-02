@@ -27,20 +27,13 @@ export default function AdminLoginPage() {
         localStorage.setItem('admin_token', data.token);
         navigate('/admin');
         return;
-      } else if (response.status === 401 || response.status === 400) {
-        setError(data.error || 'Credenciais inválidas. Tente novamente.');
+      } else {
+        setError(data?.error || 'Credenciais inválidas ou banco de dados indisponível.');
         return;
       }
     } catch (apiErr) {
-      console.warn("API de login indisponível ou inacessível. Tentando validação de fallback local...", apiErr);
-    }
-
-    // Fallback de contingência local se o servidor estiver inacessível ou se for login de emergência
-    if (username === 'admin' && password === 'neuro2026') {
-      localStorage.setItem('admin_token', 'authenticated');
-      navigate('/admin');
-    } else {
-      setError('Credenciais inválidas ou serviço indisponível. Tente novamente.');
+      console.warn("API de login indisponível ou inacessível:", apiErr);
+      setError('Não foi possível conectar à API de autenticação. Verifique o servidor e o banco de dados.');
     }
   };
 

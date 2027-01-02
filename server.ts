@@ -23,8 +23,25 @@ const dbConfig = {
   database: process.env.DB_NAME || 'u539840995_neuro',
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  connectTimeout: 5000
 };
+
+function isDbConnectionError(err: any): boolean {
+  const code = err?.code || '';
+  return [
+    'ER_ACCESS_DENIED_ERROR',
+    'ER_DBACCESS_DENIED_ERROR',
+    'ER_BAD_DB_ERROR',
+    'ECONNREFUSED',
+    'ENOTFOUND',
+    'ETIMEDOUT',
+    'EHOSTUNREACH',
+    'PROTOCOL_CONNECTION_LOST'
+  ].includes(code);
+}
+
+let lastDbError: { code?: string; message?: string } | null = null;
 
 const pool = mysql.createPool(dbConfig);
 
@@ -90,9 +107,7 @@ app.post('/api/auth/login', async (req, res) => {
           token
         });
       } else {
-        console.log('Password hash mismatch for user:', dbUser.usuario);
-        console.log('Computed hash:', computedHash);
-        console.log('DB hash:', dbUser.senha_hash);
+        console.warn('Password mismatch for user:', dbUser.usuario);
       }
     }
     return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
@@ -104,6 +119,9 @@ app.post('/api/auth/login', async (req, res) => {
 
 // Site Settings
 app.get('/api/site-settings', async (req, res) => {
+  if (!isDbConnected) {
+    return res.json({});
+  }
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
@@ -119,10 +137,16 @@ app.get('/api/site-settings', async (req, res) => {
     if (retryRows && retryRows[0]) {
       return res.json(retryRows[0]);
     }
-    return res.status(404).json({ error: 'Configurações do site não encontradas.' });
+    return res.json({});
   } catch (err: any) {
-    console.error("Failed to get public site_settings in SQL:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao obter configurações.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      lastDbError = { code: err.code, message: err.message };
+      console.warn(`DB unavailable for /api/site-settings (${err.code}). Returning empty fallback.`);
+      return res.json({});
+    }
+    console.error("Failed to get public site_settings in SQL:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao obter configurações.' });
   }
 });
 
@@ -171,8 +195,11 @@ app.post('/api/admin/site-settings', validateAuth, async (req, res) => {
 app.get('/api/admin/profile/diagnostic', validateAuth, async (req: any, res) => {
   try {
     const db = await getDb();
-    // Check current database state for the user
-    const [rows]: any = await db.execute('SELECT * FROM usuarios WHERE id = ?', [req.user.id]);
+    // Check current database state for the user (excluding password hash)
+    const [rows]: any = await db.execute(
+      'SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin, criado_em FROM usuarios WHERE id = ?',
+      [req.user.id]
+    );
     
     // Check table structure
     const [columns]: any = await db.execute('SHOW COLUMNS FROM usuarios');
@@ -635,45 +662,50 @@ app.get('/api/db-test', async (req, res) => {
   try {
     const db = await getDb();
     await db.execute('SELECT 1');
+    isDbConnected = true;
+    lastDbError = null;
     res.json({
       success: true,
-      msg: "Conexão com o banco de dados u539840995_neuro está ATIVA!",
+      msg: `Conexão com o banco de dados ${dbConfig.database} está ATIVA!`,
       details: {
         host: dbConfig.host,
         database: dbConfig.database,
+        user: dbConfig.user,
         status: "Conectado"
       }
     });
   } catch (err: any) {
+    isDbConnected = false;
+    lastDbError = { code: err.code, message: err.message };
     res.status(500).json({
       success: false,
       msg: "Falha na conexão com o banco de dados.",
-      error: err.message
+      code: err.code || null,
+      error: err.message,
+      details: {
+        host: dbConfig.host,
+        database: dbConfig.database,
+        user: dbConfig.user
+      }
     });
   }
 });
 
 // Health
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
+  res.json({
+    status: 'ok',
+    database: isDbConnected ? 'connected' : 'disconnected',
+    ...(lastDbError ? { dbErrorCode: lastDbError.code } : {})
+  });
 });
 
 async function initDb() {
   try {
-    // For initialization, we need a connection to create the database if it doesn't exist
-    // mysql.createPool requires the database to exist (usually) or at least be reachable.
-    // We'll use a direct connection for the very first step.
-    const tempDb = await mysql.createConnection({
-      host: dbConfig.host,
-      user: dbConfig.user,
-      password: dbConfig.password,
-    });
-    
-    await tempDb.execute(`CREATE DATABASE IF NOT EXISTS \`${dbConfig.database}\``);
-    await tempDb.end();
-
     const db = pool;
-    console.log('Using pool for initialization...');
+    // Test connection directly against configured database so shared hosts without CREATE DATABASE work.
+    await db.execute('SELECT 1');
+    console.log('Database connection verified. Checking schema...');
 
     // Create Tables
     await db.execute(`CREATE TABLE IF NOT EXISTS \`produtos\` (
@@ -684,7 +716,7 @@ async function initDb() {
       \`preco\` VARCHAR(30) NOT NULL,
       \`tipo\` ENUM('E-book', 'Jogo') NOT NULL,
       \`descricao\` TEXT NOT NULL,
-      \`imagem\` VARCHAR(255) NOT NULL,
+      \`imagem\` LONGTEXT NOT NULL,
       \`autor_nome\` VARCHAR(100) NOT NULL,
       \`autor_cargo\` VARCHAR(100) NOT NULL,
       \`tags\` TEXT DEFAULT NULL,
@@ -696,10 +728,15 @@ async function initDb() {
       \`id\` INT AUTO_INCREMENT PRIMARY KEY,
       \`nome\` VARCHAR(100) NOT NULL,
       \`usuario\` VARCHAR(50) NOT NULL UNIQUE,
-      \`senha_hash\` VARCHAR(64) NOT NULL,
-      \`avatar\` VARCHAR(255) DEFAULT NULL,
+      \`senha_hash\` VARCHAR(255) NOT NULL,
+      \`avatar\` LONGTEXT DEFAULT NULL,
+      \`capa\` LONGTEXT DEFAULT NULL,
       \`telefone\` VARCHAR(30) DEFAULT NULL,
       \`nivel\` VARCHAR(20) DEFAULT 'admin',
+      \`bio\` TEXT DEFAULT NULL,
+      \`especialidade\` VARCHAR(150) DEFAULT NULL,
+      \`instagram\` VARCHAR(150) DEFAULT NULL,
+      \`linkedin\` VARCHAR(150) DEFAULT NULL,
       \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
 
@@ -857,26 +894,30 @@ async function initDb() {
       await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT');
     } catch (e) { /* ignore */ }
 
-    // Seed default admin
+    try {
+      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `capa` LONGTEXT');
+    } catch (e) { /* ignore */ }
+
+    try {
+      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL');
+    } catch (e) { /* ignore */ }
+
+    // Seed default admin from environment variables (only when table is empty)
     const [users]: any = await db.execute('SELECT COUNT(*) as count FROM usuarios');
     if (users[0].count === 0) {
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update('neuro2026');
-      const passHash = hmac.digest('hex');
-      await db.execute(
-        'INSERT INTO usuarios (nome, usuario, senha_hash, avatar, telefone, bio, especialidade, instagram, linkedin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ['Dra. Marina Silva', 'admin', passHash, 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=300', '(11) 99999-8888', 'Especialista dedicada ao desenvolvimento cognitivo, emocional e de aprendizagem, com foco em atendimento personalizado e estratégias baseadas em evidências científicas para transformação e desenvolvimento neurológico e educacional de crianças e adolescentes.', 'Neuropsicopedagoga', 'marina_neuro', 'marina-silva']
-      );
-    } else {
-      // Garantir que haja dados preenchidos no bio se estiver vazio
-      try {
-        await db.execute('UPDATE usuarios SET bio = ?, especialidade = ?, instagram = ?, linkedin = ? WHERE usuario = "admin" AND bio IS NULL', [
-          'Especialista dedicada ao desenvolvimento cognitivo, emocional e de aprendizagem, com foco em atendimento personalizado e estratégias baseadas em evidências científicas para transformação e desenvolvimento neurológico e educacional de crianças e adolescentes.', 
-          'Neuropsicopedagoga',
-          'marina_neuro',
-          'marina-silva'
-        ]);
-      } catch (e) { /* ignore */ }
+      const seedUser = process.env.ADMIN_USER;
+      const seedPass = process.env.ADMIN_PASSWORD;
+      if (seedUser && seedPass) {
+        const hmac = crypto.createHmac('sha256', JWT_SECRET);
+        hmac.update(seedPass);
+        const passHash = hmac.digest('hex');
+        await db.execute(
+          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
+          ['Dra. Andreia Britto', seedUser, passHash, 'admin', 'Neuropsicopedagoga']
+        );
+      } else {
+        console.warn('No users found in usuarios table. Set ADMIN_USER and ADMIN_PASSWORD to seed an admin account.');
+      }
     }
 
     // Seed site settings
@@ -904,9 +945,11 @@ async function initDb() {
 
     console.log('Database schema checked/initialized');
     isDbConnected = true;
+    lastDbError = null;
   } catch (err: any) {
-    console.error('Database initialization failed:', err);
     isDbConnected = false;
+    lastDbError = { code: err?.code, message: err?.message };
+    console.warn(`Database initialization skipped (${err?.code || 'ERR'}): ${err?.message}. Check DB_HOST, DB_USER, DB_PASS, DB_NAME and remote MySQL allowlist.`);
   }
 }
 
