@@ -1276,6 +1276,27 @@ async function startServer() {
   const useVite = process.env.NODE_ENV === 'development' || (!hasBuiltDist && process.env.NODE_ENV !== 'production');
 
   if (useVite) {
+    // Defense-in-depth guard against CVE-2026-140097 (__vite-browser-external / __vite-optional-peer-dep injection)
+    app.use((req, res, next) => {
+      let decoded = req.originalUrl || req.url || '';
+      for (let i = 0; i < 3; i++) {
+        try {
+          const nextDecoded = decodeURIComponent(decoded);
+          if (nextDecoded === decoded) break;
+          decoded = nextDecoded;
+        } catch {
+          return res.status(400).send('Bad Request');
+        }
+      }
+      if (
+        decoded.includes('__vite-browser-external') ||
+        decoded.includes('__vite-optional-peer-dep')
+      ) {
+        return res.status(403).send('Forbidden');
+      }
+      next();
+    });
+
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
