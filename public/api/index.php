@@ -1135,17 +1135,31 @@ if (preg_match('#^/api/profile/([a-zA-Z0-9_.-]+)$#', $route, $matches) && $metho
         sendResponse(400, ["error" => "Perfil inválido."]);
     }
     try {
-        $stmt = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
-        $stmt->execute([$username]);
-        $res = $stmt->fetch();
-        if (!$res && $username === 'admin') {
-            $stmtFallback = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1");
-            $res = $stmtFallback->fetch();
+        header("Cache-Control: no-store, no-cache, must-revalidate");
+        $res = false;
+        $completenessExpr = "((avatar IS NOT NULL AND avatar <> '') + (capa IS NOT NULL AND capa <> '') + (telefone IS NOT NULL AND telefone <> '') + (bio IS NOT NULL AND bio <> '') + (especialidade IS NOT NULL AND especialidade <> '') + (instagram IS NOT NULL AND instagram <> '') + (linkedin IS NOT NULL AND linkedin <> ''))";
+
+        if ($username === 'admin') {
+            $configuredAdmin = trim(getEnvVar('ADMIN_USER', ''));
+            if ($configuredAdmin !== '') {
+                $stmtAdmin = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
+                $stmtAdmin->execute([$configuredAdmin]);
+                $res = $stmtAdmin->fetch();
+            }
             if (!$res) {
-                $stmtAny = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios ORDER BY id ASC LIMIT 1");
+                $stmtFallback = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY {$completenessExpr} DESC, id DESC LIMIT 1");
+                $res = $stmtFallback->fetch();
+            }
+            if (!$res) {
+                $stmtAny = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios ORDER BY {$completenessExpr} DESC, id DESC LIMIT 1");
                 $res = $stmtAny->fetch();
             }
+        } else {
+            $stmt = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
+            $stmt->execute([$username]);
+            $res = $stmt->fetch();
         }
+
         if ($res) {
             sendResponse(200, $res);
         } else {

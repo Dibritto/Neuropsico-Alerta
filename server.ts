@@ -336,20 +336,45 @@ app.get('/api/profile/:username', async (req, res) => {
     if (requested.includes('..') || !/^[a-zA-Z0-9_.-]+$/.test(requested)) {
       return res.status(400).json({ error: 'Perfil inválido.' });
     }
-    let [rows]: any = await db.execute(
-      'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1',
-      [requested]
-    );
-    if ((!rows || !rows[0]) && requested === 'admin') {
-      [rows] = await db.execute(
-        "SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1"
-      );
-      if (!rows || !rows[0]) {
+    res.set('Cache-Control', 'no-store');
+    let rows: any = [];
+
+    if (requested === 'admin') {
+      const configuredAdmin = (process.env.ADMIN_USER || '').trim();
+      if (configuredAdmin) {
         [rows] = await db.execute(
-          'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios ORDER BY id ASC LIMIT 1'
+          'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1',
+          [configuredAdmin]
         );
       }
+      if (!rows || !rows[0]) {
+        const completenessExpr =
+          "((avatar IS NOT NULL AND avatar <> '') + (capa IS NOT NULL AND capa <> '') + (telefone IS NOT NULL AND telefone <> '') + (bio IS NOT NULL AND bio <> '') + (especialidade IS NOT NULL AND especialidade <> '') + (instagram IS NOT NULL AND instagram <> '') + (linkedin IS NOT NULL AND linkedin <> ''))";
+        [rows] = await db.execute(
+          `SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin
+           FROM usuarios
+           WHERE nivel = 'admin'
+           ORDER BY ${completenessExpr} DESC, id DESC
+           LIMIT 1`
+        );
+      }
+      if (!rows || !rows[0]) {
+        const completenessExpr =
+          "((avatar IS NOT NULL AND avatar <> '') + (capa IS NOT NULL AND capa <> '') + (telefone IS NOT NULL AND telefone <> '') + (bio IS NOT NULL AND bio <> '') + (especialidade IS NOT NULL AND especialidade <> '') + (instagram IS NOT NULL AND instagram <> '') + (linkedin IS NOT NULL AND linkedin <> ''))";
+        [rows] = await db.execute(
+          `SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin
+           FROM usuarios
+           ORDER BY ${completenessExpr} DESC, id DESC
+           LIMIT 1`
+        );
+      }
+    } else {
+      [rows] = await db.execute(
+        'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1',
+        [requested]
+      );
     }
+
     if (rows && rows[0]) {
       return res.json(rows[0]);
     }
