@@ -3,14 +3,6 @@
   RewriteEngine On
   RewriteBase /
 
-  # Bloquear arquivos ocultos (.env, .git) e dados locais da API
-  RewriteRule (^|/)\.(?!well-known) - [F]
-  RewriteRule _offline\.json$ - [F]
-
-  # Repassar o cabeçalho Authorization ao PHP
-  RewriteCond %{HTTP:Authorization} .
-  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-
   # 1. Redirecionar de forma imediata qualquer chamada da API para o concentrador PHP
   RewriteRule ^api/(.*)$ api/index.php [QSA,L]
 

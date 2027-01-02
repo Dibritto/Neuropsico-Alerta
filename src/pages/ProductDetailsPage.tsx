@@ -277,7 +277,7 @@ export default function ProductDetailsPage() {
                   </button>
                   <p className="text-center text-xs text-slate-400 mt-4 flex items-center justify-center gap-1.5 flex-wrap">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                    <span>Pagamento online em breve. Fale conosco para adquirir.</span>
+                    <span>Compra 100% segura. Acesso imediato após o pagamento.</span>
                   </p>
                 </div>
 

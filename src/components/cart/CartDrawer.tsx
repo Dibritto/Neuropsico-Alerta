@@ -107,7 +107,7 @@ export default function CartDrawer() {
               onClick={handleCheckout}
               className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-cyan-500 to-emerald-400 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 text-sm sm:text-base"
             >
-              Ver Carrinho
+              Finalizar Compra
               <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
