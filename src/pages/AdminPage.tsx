@@ -377,13 +377,7 @@ export default function AdminPage() {
           localStorage.removeItem('neuro_messages');
         }
       } else {
-        const defaultMsgs = [
-          { id: 1, nome: "Ana Paula Ramos", email: "ana.ramos@email.com", telefone: "(11) 98765-4321", servico: "Avaliação Neuropsicopedagógica", mensagem: "Gostaria de agendar uma avaliação para o meu filho de 7 anos, que está apresentando dificuldades severas de alfabetização e suspeita de TDAH sugerida pela professora de apoio.", criado_em: "2026-05-24T14:32:00.000Z", lida: 0 },
-          { id: 2, nome: "Marcos Vinícius", email: "marcos.v@email.com", telefone: "(21) 99888-7766", servico: "Intervenção Cognitiva", mensagem: "Olá, faz uma semana que fomos diagnosticados com TEA leve e fomos recomendados a fazer intervenção cognitiva com especialista lúdica. Gostaria de saber os valores das sessões mensais.", criado_em: "2026-05-25T09:15:00.000Z", lida: 1 },
-          { id: 3, nome: "Clara Mendonça", email: "clara.m@email.com", telefone: "(31) 97766-5544", servico: "Orientação para Pais", mensagem: "Minha filha de 5 anos está tendo crises intensas de comportamento após as aulas. Preciso de auxílio clínico para orientações comportamentais na rotina atípica.", criado_em: "2026-05-26T20:10:00.000Z", lida: 0 }
-        ];
-        setContactMessages(defaultMsgs);
-        localStorage.setItem('neuro_messages', JSON.stringify(defaultMsgs));
+        setContactMessages([]);
       }
     }
 
@@ -419,13 +413,7 @@ export default function AdminPage() {
           localStorage.removeItem('neuro_newsletter');
         }
       } else {
-        const defaultNews = [
-          { id: 1, email: "maria.lucia@email.com", criado_em: "2026-06-15T10:00:00.000Z" },
-          { id: 2, email: "carlos.eduardo@email.com", criado_em: "2026-06-18T14:30:00.000Z" },
-          { id: 3, email: "fernanda.souza@email.com", criado_em: "2026-06-25T19:12:00.000Z" }
-        ];
-        setNewsletterEmails(defaultNews);
-        localStorage.setItem('neuro_newsletter', JSON.stringify(defaultNews));
+        setNewsletterEmails([]);
       }
     }
 
@@ -623,153 +611,60 @@ export default function AdminPage() {
     setBlogFormOpen(true);
   };
 
+  // Só altera a tela quando o servidor confirma a operação
+  const sendAdminAction = async (url: string, method: string, successMsg: string) => {
+    try {
+      const res = await fetch(url, { method, headers: { 'Authorization': `Bearer ${adminToken}` } });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showNotification('error', data?.error || "A operação não foi concluída no servidor.");
+        return false;
+      }
+      showNotification('success', successMsg);
+      return true;
+    } catch (e) {
+      showNotification('error', "Sem conexão com o servidor. Nada foi alterado.");
+      return false;
+    }
+  };
+
+  const removeItem = (list: any[], id: any, key: string) => {
+    const filtered = list.filter((item: any) => item.id.toString() !== id.toString());
+    localStorage.setItem(key, JSON.stringify(filtered));
+    return filtered;
+  };
+
   const handleDeleteProduct = async (id: any) => {
     if (!confirm("Tem certeza de que deseja remover este produto definitivamente do banco de dados?")) return;
-    
-    // 1. ATUALIZAR LOCALMENTE NO LOCALSTORAGE IMEDIATAMENTE
-    const savedProds = localStorage.getItem('neuro_products');
-    if (savedProds) {
-      try {
-        const list = JSON.parse(savedProds);
-        const filtered = list.filter((p: any) => p.id.toString() !== id.toString());
-        localStorage.setItem('neuro_products', JSON.stringify(filtered));
-        setProductsList(filtered);
-      } catch (e) {
-        console.error("Erro deletando produto do storage:", e);
-      }
-    }
-
-    // 2. SINCRONIZAR COM A API PHP
-    try {
-      const res = await fetch(`/api/products/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${adminToken}`
-        }
-      });
-      if (res.ok) {
-        showNotification('success', "Produto excluído definitivamente do banco de dados MySQL!");
-      } else {
-        showNotification('success', "Produto removido com sucesso do catálogo local!");
-      }
-    } catch (e) {
-      showNotification('success', "Produto removido do catálogo local!");
+    if (await sendAdminAction(`/api/products/${id}`, 'DELETE', "Produto excluído.")) {
+      setProductsList((list: any[]) => removeItem(list, id, 'neuro_products'));
     }
   };
 
   const handleDeleteBlog = async (id: any) => {
     if (!confirm("Tem certeza de que deseja remover este artigo do blog definitivamente?")) return;
-    
-    // 1. ATUALIZAR LOCALMENTE NO LOCALSTORAGE IMEDIATAMENTE
-    const savedBlog = localStorage.getItem('neuro_blog');
-    if (savedBlog) {
-      try {
-        const list = JSON.parse(savedBlog);
-        const filtered = list.filter((b: any) => b.id.toString() !== id.toString());
-        localStorage.setItem('neuro_blog', JSON.stringify(filtered));
-        setBlogList(filtered);
-      } catch (e) {
-        console.error("Erro deletando artigo do storage:", e);
-      }
-    }
-
-    // 2. SINCRONIZAR COM A API PHP
-    try {
-      const res = await fetch(`/api/blog/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${adminToken}`
-        }
-      });
-      if (res.ok) {
-        showNotification('success', "Artigo científico excluído definitivamente do blog!");
-      } else {
-        showNotification('success', "Artigo científico removido com sucesso!");
-      }
-    } catch (e) {
-      showNotification('success', "Artigo removido localmente!");
+    if (await sendAdminAction(`/api/blog/${id}`, 'DELETE', "Artigo excluído.")) {
+      setBlogList((list: any[]) => removeItem(list, id, 'neuro_blog'));
     }
   };
 
   const handleToggleMessageRead = async (msgId: any) => {
-    try {
-      const res = await fetch(`/api/admin/contact-requests/${msgId}/toggle-read`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${adminToken}`
-        }
-      });
-      if (res.ok) {
-        showNotification('success', "Status da mensagem atualizado no banco de dados!");
-        loadData();
-      }
-    } catch (e) {
-      // Fallback local se a API falhar
-      const updated = contactMessages.map((m: any) => {
-        if (m.id.toString() === msgId.toString()) {
-          const currentStatus = m.lida === 1 || m.lida === true;
-          return { ...m, lida: currentStatus ? 0 : 1 };
-        }
-        return m;
-      });
-      setContactMessages(updated);
-      localStorage.setItem('neuro_messages', JSON.stringify(updated));
+    if (await sendAdminAction(`/api/admin/contact-requests/${msgId}/toggle-read`, 'POST', "Status da mensagem atualizado.")) {
+      loadData();
     }
   };
 
   const handleDeleteMessage = async (msgId: any) => {
     if (!confirm("Tem certeza de que realmente deseja excluir permanentemente esta solicitação de contato?")) return;
-    
-    try {
-      const res = await fetch(`/api/admin/contact-requests/${msgId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${adminToken}`
-        }
-      });
-      if (res.ok) {
-        showNotification('success', "Mensagem de contato excluída definitivamente.");
-        loadData();
-      }
-    } catch (e) {
-      // Fallback local
-      const filtered = contactMessages.filter((m: any) => m.id.toString() !== msgId.toString());
-      setContactMessages(filtered);
-      localStorage.setItem('neuro_messages', JSON.stringify(filtered));
+    if (await sendAdminAction(`/api/admin/contact-requests/${msgId}`, 'DELETE', "Mensagem excluída.")) {
+      setContactMessages((list: any[]) => removeItem(list, msgId, 'neuro_messages'));
     }
   };
 
   const handleDeleteNewsletter = async (id: any) => {
     if (!confirm("Tem certeza de que realmente deseja remover este assinante da newsletter?")) return;
-    
-    try {
-      const res = await fetch(`/api/admin/newsletter/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${adminToken}`
-        }
-      });
-      if (res.ok) {
-        showNotification('success', "Assinante da newsletter removido com sucesso.");
-        // Recarregar lista da API
-        try {
-          const newsRes = await fetch('/api/admin/newsletter', {
-            headers: { 'Authorization': `Bearer ${adminToken}` }
-          });
-          if (newsRes.ok) {
-            const rawNews = await newsRes.json();
-            if (Array.isArray(rawNews)) {
-              setNewsletterEmails(rawNews);
-              localStorage.setItem('neuro_newsletter', JSON.stringify(rawNews));
-            }
-          }
-        } catch (err) {}
-      }
-    } catch (e) {
-      // Fallback local
-      const filtered = newsletterEmails.filter((n: any) => n.id.toString() !== id.toString());
-      setNewsletterEmails(filtered);
-      localStorage.setItem('neuro_newsletter', JSON.stringify(filtered));
+    if (await sendAdminAction(`/api/admin/newsletter/${id}`, 'DELETE', "Assinante removido.")) {
+      setNewsletterEmails((list: any[]) => removeItem(list, id, 'neuro_newsletter'));
     }
   };
 
@@ -794,6 +689,8 @@ export default function AdminPage() {
         } catch (rfErr) {
           console.warn('Erro ao atualizar contexto de configurações em lote:', rfErr);
         }
+      } else {
+        showNotification('error', "Não foi possível salvar as informações do site.");
       }
     } catch (e) {
       showNotification('error', "Erro ao salvar informações do site.");
@@ -2151,14 +2048,6 @@ export default function AdminPage() {
                       <h3 className="text-lg font-bold text-white">Modelagem Relacional de Banco</h3>
                       <p className="text-xs text-slate-400 mt-1">Sua estrutura relational especificada no dump do MySQL está estruturada em 7 tabelas do banco <span className="text-cyan-400">u539840995_neuro</span>.</p>
                     </div>
-                    <a 
-                      href="/database_schema.sql" 
-                      download="database_schema.sql"
-                      className="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 border border-slate-600 hover:border-slate-500 text-white font-medium text-xs rounded-xl flex items-center gap-2 transition-all self-stretch sm:self-auto justify-center"
-                    >
-                      <FileDown className="w-4 h-4" />
-                      Baixar Dump SQL (.sql)
-                    </a>
                   </div>
 
                   <div className="grid md:grid-cols-3 gap-6">

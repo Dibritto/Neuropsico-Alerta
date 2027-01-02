@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import mysql from 'mysql2/promise';
@@ -17,9 +18,6 @@ if (JWT_SECRET.length < 32 || JWT_SECRET === 'secret_key_neuro_2026_jwt!') {
 }
 const MIN_PASSWORD_LENGTH = 12;
 const loginFailures = new Map<string, { count: number; since: number }>();
-
-// --- DATABASE STATE ---
-let isDbConnected = false;
 
 // DB Config
 const dbConfig = {
@@ -115,15 +113,6 @@ app.get('/api/site-settings', async (req, res) => {
     if (rows && rows[0]) {
       return res.json(rows[0]);
     }
-    // Criação sob demanda para resiliência total contra tabelas vazias
-    await db.execute(
-      'INSERT IGNORE INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-    );
-    const [retryRows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
-    if (retryRows && retryRows[0]) {
-      return res.json(retryRows[0]);
-    }
     return res.status(404).json({ error: 'Configurações do site não encontradas.' });
   } catch (err: any) {
     console.error("Failed to get public site_settings in SQL:", err);
@@ -137,15 +126,6 @@ app.get('/api/admin/site-settings', validateAuth, async (req, res) => {
     const [rows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
     if (rows && rows[0]) {
       return res.json(rows[0]);
-    }
-    // Criação sob demanda para resiliência total contra tabelas vazias
-    await db.execute(
-      'INSERT IGNORE INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-    );
-    const [retryRows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
-    if (retryRows && retryRows[0]) {
-      return res.json(retryRows[0]);
     }
     return res.status(404).json({ error: 'Configurações do site não encontradas.' });
   } catch (err: any) {
@@ -338,7 +318,7 @@ app.get('/api/products', async (req, res) => {
 app.post('/api/products', validateAuth, async (req, res) => {
   const p = req.body;
   const benefits = typeof p.beneficios === 'string' ? p.beneficios : JSON.stringify(p.beneficios);
-  const autor_nome = p.autor_nome || 'Dra. Marina Silva';
+  const autor_nome = p.autor_nome || 'Dra. Andreia Britto';
   const autor_cargo = p.autor_cargo || 'Neuropsicopedagoga';
   const badges = p.tags || '';
   
@@ -406,7 +386,7 @@ app.post('/api/blog', validateAuth, async (req, res) => {
     const db = await getDb();
     const [result]: any = await db.execute(
       'INSERT INTO blog_posts (titulo, slug, categoria, data_publicacao, tempo_leitura, imagem, resumo, autor_nome, autor_cargo, conteudo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [p.titulo, p.slug, p.categoria, p.data_publicacao || today, p.tempo_leitura || '5 min', p.imagem, p.resumo, p.autor_nome || 'Dra. Marina Silva', p.autor_cargo || 'Neuropsicopedagoga', p.conteudo]
+      [p.titulo, p.slug, p.categoria, p.data_publicacao || today, p.tempo_leitura || '5 min', p.imagem, p.resumo, p.autor_nome || 'Dra. Andreia Britto', p.autor_cargo || 'Neuropsicopedagoga', p.conteudo]
     );
     return res.status(201).json({ success: true, id: result.insertId, msg: 'Post criado com sucesso!' });
   } catch (err: any) {
@@ -456,7 +436,7 @@ app.post('/api/contact', async (req, res) => {
     const db = await getDb();
     await db.execute(
       'INSERT INTO mensagens (nome, email, telefone, servico, mensagem) VALUES (?, ?, ?, ?, ?)',
-      [nome, email, telefone, servico, mensagem]
+      [nome, email, telefone, servico || '', mensagem]
     );
     return res.status(201).json({ success: true, msg: 'Sua solicitação clínica foi recebida com pleno êxito!' });
   } catch (err: any) {
@@ -587,242 +567,41 @@ app.get('/api/health', (req, res) => {
 
 async function initDb() {
   try {
-    // For initialization, we need a connection to create the database if it doesn't exist
-    // mysql.createPool requires the database to exist (usually) or at least be reachable.
-    // We'll use a direct connection for the very first step.
-    const tempDb = await mysql.createConnection({
+    const setup = await mysql.createConnection({
       host: dbConfig.host,
       user: dbConfig.user,
       password: dbConfig.password,
+      multipleStatements: true,
     });
-    
-    await tempDb.execute(`CREATE DATABASE IF NOT EXISTS \`${dbConfig.database}\``);
-    await tempDb.end();
-
-    const db = pool;
-    console.log('Using pool for initialization...');
-
-    // Create Tables
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`produtos\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`titulo\` VARCHAR(255) NOT NULL,
-      \`slug\` VARCHAR(150) NOT NULL UNIQUE,
-      \`categoria\` VARCHAR(100) NOT NULL,
-      \`preco\` VARCHAR(30) NOT NULL,
-      \`tipo\` ENUM('E-book', 'Jogo') NOT NULL,
-      \`descricao\` TEXT NOT NULL,
-      \`imagem\` VARCHAR(255) NOT NULL,
-      \`autor_nome\` VARCHAR(100) NOT NULL,
-      \`autor_cargo\` VARCHAR(100) NOT NULL,
-      \`tags\` TEXT DEFAULT NULL,
-      \`beneficios\` TEXT DEFAULT NULL,
-      \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`usuarios\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`nome\` VARCHAR(100) NOT NULL,
-      \`usuario\` VARCHAR(50) NOT NULL UNIQUE,
-      \`senha_hash\` VARCHAR(255) NOT NULL,
-      \`avatar\` VARCHAR(255) DEFAULT NULL,
-      \`telefone\` VARCHAR(30) DEFAULT NULL,
-      \`nivel\` VARCHAR(20) DEFAULT 'admin',
-      \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`site_settings\` (
-      \`id\` INT PRIMARY KEY,
-      \`titulo_site\` VARCHAR(200) NOT NULL,
-      \`nome_clinica\` VARCHAR(200) NOT NULL,
-      \`nome_responsavel\` VARCHAR(200) NOT NULL,
-      \`telefone\` VARCHAR(50) DEFAULT NULL,
-      \`whatsapp\` VARCHAR(50) DEFAULT NULL,
-      \`email\` VARCHAR(150) DEFAULT NULL,
-      \`endereco\` TEXT DEFAULT NULL,
-      \`instagram\` VARCHAR(150) DEFAULT NULL,
-      \`facebook\` VARCHAR(150) DEFAULT NULL,
-      \`horario_funcionamento\` VARCHAR(255) DEFAULT 'Segunda a Sexta: 08:00 às 18:00',
-      \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`vendas\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`pedido_id\` VARCHAR(50) DEFAULT NULL,
-      \`cliente_nome\` VARCHAR(255) NOT NULL,
-      \`cliente_email\` VARCHAR(255) NOT NULL,
-      \`produto_id\` INT DEFAULT NULL,
-      \`produto_nome\` VARCHAR(255) NOT NULL,
-      \`produto_titulo\` VARCHAR(255) DEFAULT NULL,
-      \`valor\` DECIMAL(10,2) NOT NULL,
-      \`status\` VARCHAR(50) DEFAULT 'Pendente',
-      \`metodo_pagamento\` VARCHAR(50) DEFAULT 'PIX',
-      \`data_venda\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`blog_posts\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`titulo\` VARCHAR(255) NOT NULL,
-      \`slug\` VARCHAR(150) NOT NULL UNIQUE,
-      \`categoria\` VARCHAR(150) NOT NULL,
-      \`data_publicacao\` VARCHAR(50) NOT NULL,
-      \`tempo_leitura\` VARCHAR(30) NOT NULL,
-      \`imagem\` VARCHAR(255) NOT NULL,
-      \`resumo\` TEXT NOT NULL,
-      \`autor_nome\` VARCHAR(100) NOT NULL,
-      \`autor_cargo\` VARCHAR(100) NOT NULL,
-      \`conteudo\` LONGTEXT DEFAULT NULL,
-      \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`mensagens\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`nome\` VARCHAR(255) NOT NULL,
-      \`email\` VARCHAR(255) NOT NULL,
-      \`telefone\` VARCHAR(50) NOT NULL,
-      \`servico\` VARCHAR(150) DEFAULT NULL,
-      \`mensagem\` TEXT NOT NULL,
-      \`lida\` TINYINT(1) DEFAULT 0,
-      \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    await db.execute(`CREATE TABLE IF NOT EXISTS \`newsletter\` (
-      \`id\` INT AUTO_INCREMENT PRIMARY KEY,
-      \`email\` VARCHAR(255) NOT NULL UNIQUE,
-      \`criado_em\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
-
-    // --- AUTO schema migrations to prevent '#1054 - Unknown column/category' ---
-    try {
-      await db.execute('ALTER TABLE `produtos` ADD COLUMN `categoria` VARCHAR(100) NOT NULL AFTER `slug`');
-    } catch (e) { /* Coluna category já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `blog_posts` ADD COLUMN `categoria` VARCHAR(150) NOT NULL AFTER `slug`');
-    } catch (e) { /* Coluna category já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `avatar` VARCHAR(255) DEFAULT NULL AFTER `senha_hash`');
-    } catch (e) { /* Coluna avatar já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `telefone` VARCHAR(30) DEFAULT NULL AFTER `avatar`');
-    } catch (e) { /* Coluna telefone já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `nivel` VARCHAR(20) DEFAULT \'admin\' AFTER `telefone`');
-    } catch (e) { /* Coluna nivel já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `capa` LONGTEXT DEFAULT NULL');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `bio` TEXT DEFAULT NULL AFTER `nivel`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `especialidade` VARCHAR(150) DEFAULT NULL AFTER `bio`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `instagram` VARCHAR(150) DEFAULT NULL AFTER `especialidade`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `linkedin` VARCHAR(150) DEFAULT NULL AFTER `instagram`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `pedido_id` VARCHAR(50) DEFAULT NULL AFTER `id`');
-    } catch (e) { /* Coluna pedido_id já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_id` INT DEFAULT NULL AFTER `cliente_email`');
-    } catch (e) { /* Coluna produto_id já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_nome` VARCHAR(255) DEFAULT NULL AFTER `produto_id`');
-    } catch (e) { /* Coluna produto_nome já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_titulo` VARCHAR(255) DEFAULT NULL AFTER `produto_nome`');
-    } catch (e) { /* Coluna produto_titulo já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `metodo_pagamento` VARCHAR(50) DEFAULT \'PIX\' AFTER `status`');
-    } catch (e) { /* Coluna metodo_pagamento já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `data_venda` TIMESTAMP DEFAULT CURRENT_TIMESTAMP AFTER `metodo_pagamento`');
-    } catch (e) { /* Coluna data_venda já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` MODIFY COLUMN `status` VARCHAR(50) DEFAULT \'Pendente\'');
-    } catch (e) { /* Alteração de status já efetuada ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `mensagens` CHANGE COLUMN `respondida` `lida` TINYINT(1) DEFAULT 0');
-    } catch (e) { /* Renomeação já foi feita ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`');
-    } catch (e) { /* Coluna lida já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `site_settings` ADD COLUMN `horario_funcionamento` VARCHAR(255) DEFAULT \'Segunda a Sexta: 08:00 às 18:00\' AFTER `facebook`');
-    } catch (e) { /* Coluna horario_funcionamento já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `produtos` MODIFY COLUMN `imagem` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `blog_posts` MODIFY COLUMN `imagem` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL');
-    } catch (e) { /* ignore */ }
+    await setup.query(`CREATE DATABASE IF NOT EXISTS \`${dbConfig.database}\``);
+    await setup.changeUser({ database: dbConfig.database });
+    await setup.query(fs.readFileSync(path.join(process.cwd(), 'public/api/schema.sql'), 'utf8'));
+    await setup.end();
 
     // O primeiro administrador só é criado com uma senha definida no .env
-    const [users]: any = await db.execute('SELECT COUNT(*) as count FROM usuarios');
+    const [users]: any = await pool.execute('SELECT COUNT(*) as count FROM usuarios');
     const adminPassword = process.env.ADMIN_PASSWORD || '';
     if (users[0].count === 0 && adminPassword.length >= MIN_PASSWORD_LENGTH) {
-      await db.execute(
+      await pool.execute(
         'INSERT INTO usuarios (nome, usuario, senha_hash, especialidade) VALUES (?, ?, ?, ?)',
         ['Dra. Andreia Britto', process.env.ADMIN_USER || 'admin', await bcrypt.hash(adminPassword, 12), 'Neuropsicopedagoga']
       );
     }
-
-    // Seed site settings
-    const [settings]: any = await db.execute('SELECT COUNT(*) as count FROM site_settings');
-    if (settings[0].count === 0) {
-      await db.execute(
-        'INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-      );
-    }
-
     console.log('Database schema checked/initialized');
-    isDbConnected = true;
   } catch (err: any) {
-    console.error('Database initialization failed:', err);
-    isDbConnected = false;
+    console.error('Database initialization failed:', err.message);
   }
 }
+
+// Nada abaixo de /api é servido como arquivo (código PHP e esquema do banco)
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Rota não encontrada.' });
+});
 
 // --- VITE MIDDLEWARE ---
 
 async function startServer() {
-  try {
-    await initDb();
-  } catch (dbErr) {
-    console.error('Critical: Failed to initialize database on startup. Server will start in restricted mode.', dbErr);
-  }
+  await initDb();
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
