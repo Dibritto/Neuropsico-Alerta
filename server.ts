@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import mysql from 'mysql2/promise';
@@ -9,8 +10,15 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'secret_key_neuro_2026_jwt!';
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 // --- DATABASE STATE ---
 let isDbConnected = false;
@@ -79,7 +87,8 @@ async function validateAuth(req: any, res: any, next: any) {
 
 // Auth Login
 app.post('/api/auth/login', async (req, res) => {
-  const { username, password } = req.body;
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
   
   if (!username || !password) {
     return res.status(400).json({ error: 'Usuário e senha são obrigatórios.' });
@@ -88,32 +97,61 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM usuarios WHERE usuario = ? LIMIT 1', [username]);
+    const hmac = crypto.createHmac('sha256', JWT_SECRET);
+    hmac.update(password);
+    const computedHash = hmac.digest('hex');
+
+    if (rows.length > 0 && safeEqual(String(rows[0].senha_hash || ''), computedHash)) {
+      const dbUser = rows[0];
+      const token = jwt.sign({ id: dbUser.id, user: dbUser.usuario }, JWT_SECRET, { expiresIn: '24h' });
+      return res.json({
+        success: true,
+        msg: 'Login realizado com sucesso!',
+        username: dbUser.usuario,
+        name: dbUser.nome,
+        token
+      });
+    }
+
+    // Sincroniza hash caso ADMIN_USER / ADMIN_PASSWORD / JWT_SECRET tenham sido alterados no ambiente
+    const envAdminUser = (process.env.ADMIN_USER || '').trim();
+    const envAdminPass = process.env.ADMIN_PASSWORD || '';
+    if (envAdminUser && envAdminPass && safeEqual(envAdminUser, username) && safeEqual(envAdminPass, password)) {
+      let userId: number;
+      let userName = 'Dra. Andreia Britto';
+      if (rows.length > 0) {
+        userId = rows[0].id;
+        userName = rows[0].nome;
+        await db.execute('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [computedHash, userId]);
+      } else {
+        const [ins]: any = await db.execute(
+          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
+          [userName, envAdminUser, computedHash, 'admin', 'Neuropsicopedagoga']
+        );
+        userId = ins.insertId;
+      }
+      const token = jwt.sign({ id: userId, user: envAdminUser }, JWT_SECRET, { expiresIn: '24h' });
+      return res.json({
+        success: true,
+        msg: 'Login realizado com sucesso!',
+        username: envAdminUser,
+        name: userName,
+        token
+      });
+    }
 
     if (rows.length > 0) {
-      const dbUser = rows[0];
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update(password);
-      const computedHash = hmac.digest('hex');
-
-      if (computedHash === dbUser.senha_hash) {
-        console.log('Login successful for user:', dbUser.usuario, 'with ID:', dbUser.id);
-        const token = jwt.sign({ id: dbUser.id, user: dbUser.usuario }, JWT_SECRET, { expiresIn: '24h' });
-        console.log('Generated token for user ID:', dbUser.id);
-        return res.json({
-          success: true,
-          msg: 'Login realizado com sucesso!',
-          username: dbUser.usuario,
-          name: dbUser.nome,
-          token
-        });
-      } else {
-        console.warn('Password mismatch for user:', dbUser.usuario);
-      }
+      console.warn('Password mismatch for user:', rows[0].usuario);
     }
     return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
   } catch (err: any) {
-    console.error("DB login check failed:", err);
-    return res.status(500).json({ error: 'Erro interno de banco de dados ao realizar login.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      lastDbError = { code: err.code, message: err.message };
+      return res.status(503).json({ error: 'Banco de dados indisponível. Verifique as variáveis de ambiente e o acesso ao MySQL.', code: err.code });
+    }
+    console.error("DB login check failed:", err.message);
+    return res.status(500).json({ error: 'Erro interno de banco de dados ao realizar login.' });
   }
 });
 
@@ -962,14 +1000,17 @@ async function startServer() {
     console.error('Critical: Failed to initialize database on startup. Server will start in restricted mode.', dbErr);
   }
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distPath = path.join(process.cwd(), 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
+  const useVite = process.env.NODE_ENV === 'development' || (!hasBuiltDist && process.env.NODE_ENV !== 'production');
+
+  if (useVite) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

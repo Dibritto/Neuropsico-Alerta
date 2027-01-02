@@ -3,6 +3,10 @@
   RewriteEngine On
   RewriteBase /
 
+  # 0. Preservar cabeçalho Authorization para PHP (FastCGI / LiteSpeed)
+  RewriteCond %{HTTP:Authorization} ^(.*)
+  RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+
   # 1. Redirecionar de forma imediata qualquer chamada da API para o concentrador PHP
   RewriteRule ^api/(.*)$ api/index.php [QSA,L]
 

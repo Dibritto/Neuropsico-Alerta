@@ -25,40 +25,50 @@ if ($_SERVER['REQUEST_URI'] === 'OPTIONS' || $_SERVER['REQUEST_METHOD'] === 'OPT
 // 2. Leitor de Variáveis de Ambiente (.env) Compatível de Alta Resiliência
 // -------------------------------------------------------------------------
 function loadEnv() {
-    // Busca em duas localizações (raiz do public_html ou raiz da pasta api)
     $paths = [
         dirname(__DIR__, 2) . '/.env',
         dirname(__DIR__) . '/.env',
         __DIR__ . '/.env'
     ];
-    
+
     foreach ($paths as $path) {
-        if (file_exists($path)) {
-            $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-            foreach ($lines as $line) {
-                if (strpos(trim($line), '#') === 0) continue;
-                list($name, $value) = explode('=', $line, 2) + [NULL, NULL];
-                if ($name !== NULL) {
-                    $name = trim($name);
-                    $value = trim($value);
-                    // Sanitização simples para remover aspas repetidas das strings
-                    $value = trim($value, "\"'");
-                    $_ENV[$name] = $value;
-                    putenv("$name=$value");
-                }
+        if (!file_exists($path) || !is_readable($path)) continue;
+        $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!$lines) continue;
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || strpos($trimmed, '#') === 0 || strpos($trimmed, '=') === false) continue;
+            list($name, $value) = explode('=', $trimmed, 2);
+            $name = trim($name);
+            $value = trim($value);
+            if (strlen($value) >= 2 && (($value[0] === '"' && substr($value, -1) === '"') || ($value[0] === "'" && substr($value, -1) === "'"))) {
+                $value = substr($value, 1, -1);
             }
-            break; // Primeira ocorrência válida interrompe a busca
+            if ($name !== '' && !isset($_ENV[$name])) {
+                $_ENV[$name] = $value;
+            }
+            if ($name !== '' && getenv($name) === false) {
+                putenv("$name=$value");
+            }
         }
     }
 }
 loadEnv();
 
-// Credenciais padrão de fallback se o .env persistente não for localizado
-$db_host = isset($_ENV['DB_HOST']) ? $_ENV['DB_HOST'] : 'localhost';
-$db_name = isset($_ENV['DB_NAME']) ? $_ENV['DB_NAME'] : 'u539840995_neuro';
-$db_user = isset($_ENV['DB_USER']) ? $_ENV['DB_USER'] : 'root';
-$db_pass = isset($_ENV['DB_PASS']) ? $_ENV['DB_PASS'] : '';
-$jwt_secret = isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : 'secret_key_neuro_2026_jwt!';
+function getEnvVar($key, $default = '') {
+    if (isset($_ENV[$key]) && $_ENV[$key] !== '') return $_ENV[$key];
+    if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') return $_SERVER[$key];
+    $val = getenv($key);
+    if ($val !== false && $val !== '') return $val;
+    return $default;
+}
+
+// Credenciais via ambiente (Hostinger hPanel ou arquivo .env)
+$db_host = getEnvVar('DB_HOST', 'localhost');
+$db_name = getEnvVar('DB_NAME', 'u539840995_neuro');
+$db_user = getEnvVar('DB_USER', 'root');
+$db_pass = getEnvVar('DB_PASS', '');
+$jwt_secret = getEnvVar('JWT_SECRET', 'secret_key_neuro_2026_jwt!');
 
 // -------------------------------------------------------------------------
 // 3. Conexão com Banco de Dados via PDO com Prepared Statements
@@ -66,7 +76,7 @@ $jwt_secret = isset($_ENV['JWT_SECRET']) ? $_ENV['JWT_SECRET'] : 'secret_key_neu
 $pdo = null;
 $pdo_error = null;
 
-function autoSeedDatabase($pdo) {
+function autoSeedDatabase($pdo, $jwt_secret) {
     try {
         // Criar tabelas se não existirem (garante resiliência em qualquer MySQL)
         $pdo->exec("CREATE TABLE IF NOT EXISTS `produtos` (
@@ -206,11 +216,11 @@ function autoSeedDatabase($pdo) {
             @$pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`");
         } catch (Exception $e) { /* ignore */ }
 
-        // 0. Popular usuário admin somente se vazio e se ADMIN_USER/ADMIN_PASSWORD estiverem no .env
+        // 0. Popular usuário admin somente se vazio e se ADMIN_USER/ADMIN_PASSWORD estiverem configurados
         $stmtUsers = $pdo->query("SELECT COUNT(*) FROM usuarios");
         if ($stmtUsers->fetchColumn() == 0) {
-            $seedUser = isset($_ENV['ADMIN_USER']) ? trim($_ENV['ADMIN_USER']) : '';
-            $seedPass = isset($_ENV['ADMIN_PASSWORD']) ? $_ENV['ADMIN_PASSWORD'] : '';
+            $seedUser = trim(getEnvVar('ADMIN_USER', ''));
+            $seedPass = getEnvVar('ADMIN_PASSWORD', '');
             if ($seedUser !== '' && $seedPass !== '') {
                 $pass_hash = hash_hmac('sha256', $seedPass, $jwt_secret);
                 $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)")
@@ -452,7 +462,7 @@ try {
     ]);
     
     // Alimenta o banco de dados se as tabelas estiverem vazias
-    autoSeedDatabase($pdo);
+    autoSeedDatabase($pdo, $jwt_secret);
     
 } catch (PDOException $e) {
     $pdo_error = $e->getMessage();
@@ -709,17 +719,28 @@ function generateJWT($user_id, $username, $secret) {
 
 // Validar se o token recebido no cabeçalho 'Authorization: Bearer <token>' é válido
 function validateAuth($secret) {
-    $headers = getallheaders();
-    $authHeader = isset($headers['Authorization']) ? $headers['Authorization'] : '';
-    if (empty($authHeader) && isset($headers['authorization'])) {
-        $authHeader = $headers['authorization'];
+    $authHeader = '';
+    if (function_exists('getallheaders')) {
+        $headers = getallheaders();
+        foreach ($headers as $k => $v) {
+            if (strtolower($k) === 'authorization') {
+                $authHeader = $v;
+                break;
+            }
+        }
+    }
+    if (empty($authHeader) && !empty($_SERVER['HTTP_AUTHORIZATION'])) {
+        $authHeader = $_SERVER['HTTP_AUTHORIZATION'];
+    }
+    if (empty($authHeader) && !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $authHeader = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
     }
     
     if (empty($authHeader) || strpos($authHeader, 'Bearer ') !== 0) {
         sendResponse(401, ["error" => "Token de autenticação ausente ou inválido."]);
     }
     
-    $token = substr($authHeader, 7);
+    $token = trim(substr($authHeader, 7));
     $parts = explode('.', $token);
     if (count($parts) !== 3) {
         sendResponse(401, ["error" => "Formato do token inválido."]);
@@ -727,16 +748,21 @@ function validateAuth($secret) {
     
     list($header, $payload, $signature) = $parts;
     
-    // Validar assinatura
+    // Validar assinatura (comparação segura contra timing attacks)
     $validSignature = hash_hmac('sha256', $header . "." . $payload, $secret, true);
     $base64UrlSignature = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($validSignature));
     
-    if ($signature !== $base64UrlSignature) {
+    if (!hash_equals($base64UrlSignature, $signature)) {
         sendResponse(403, ["error" => "Assinatura do token inválida."]);
     }
     
-    $data = json_decode(base64_decode($payload), true);
-    if (isset($data['exp']) && $data['exp'] < time()) {
+    $paddedPayload = strtr($payload, '-_', '+/');
+    $remainder = strlen($paddedPayload) % 4;
+    if ($remainder) {
+        $paddedPayload .= str_repeat('=', 4 - $remainder);
+    }
+    $data = json_decode(base64_decode($paddedPayload), true);
+    if (!is_array($data) || (isset($data['exp']) && $data['exp'] < time())) {
         sendResponse(401, ["error" => "Token de autenticação expirado."]);
     }
     
@@ -764,9 +790,9 @@ $method = $_SERVER['REQUEST_METHOD'];
 if ($route === '/api/auth/login' && $method === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true);
     $user = isset($input['username']) ? trim($input['username']) : '';
-    $pass = isset($input['password']) ? trim($input['password']) : '';
+    $pass = isset($input['password']) ? (string)$input['password'] : '';
     
-    if (empty($user) || empty($pass)) {
+    if ($user === '' || $pass === '') {
         sendResponse(400, ["error" => "Usuário e senha são obrigatórios."]);
     }
     
@@ -775,20 +801,42 @@ if ($route === '/api/auth/login' && $method === 'POST') {
         $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE usuario = ? LIMIT 1");
         $stmt->execute([$user]);
         $db_user_data = $stmt->fetch();
+        $computed_hash = hash_hmac('sha256', $pass, $jwt_secret);
         
-        if ($db_user_data) {
-            // Encontra o usuário na tabela. Calcula o hash SHA-256 e valida
-            $computed_hash = hash_hmac('sha256', $pass, $jwt_secret);
-            if ($computed_hash === $db_user_data['senha_hash']) {
-                $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
-                sendResponse(200, [
-                    "success" => true,
-                    "msg" => "Login realizado com sucesso!",
-                    "username" => $db_user_data['usuario'],
-                    "name" => $db_user_data['nome'],
-                    "token" => $token
-                ]);
+        if ($db_user_data && hash_equals((string)$db_user_data['senha_hash'], $computed_hash)) {
+            $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
+            sendResponse(200, [
+                "success" => true,
+                "msg" => "Login realizado com sucesso!",
+                "username" => $db_user_data['usuario'],
+                "name" => $db_user_data['nome'],
+                "token" => $token
+            ]);
+        }
+
+        // Sincroniza hash caso ADMIN_USER / ADMIN_PASSWORD / JWT_SECRET tenham sido alterados no .env
+        $envAdminUser = trim(getEnvVar('ADMIN_USER', ''));
+        $envAdminPass = getEnvVar('ADMIN_PASSWORD', '');
+        if ($envAdminUser !== '' && $envAdminPass !== '' && hash_equals($envAdminUser, $user) && hash_equals($envAdminPass, $pass)) {
+            if ($db_user_data) {
+                $upd = $pdo->prepare("UPDATE usuarios SET senha_hash = ? WHERE id = ?");
+                $upd->execute([$computed_hash, $db_user_data['id']]);
+                $uid = $db_user_data['id'];
+                $uname = $db_user_data['nome'];
+            } else {
+                $ins = $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)");
+                $ins->execute(['Dra. Andreia Britto', $envAdminUser, $computed_hash, 'admin', 'Neuropsicopedagoga']);
+                $uid = $pdo->lastInsertId();
+                $uname = 'Dra. Andreia Britto';
             }
+            $token = generateJWT($uid, $envAdminUser, $jwt_secret);
+            sendResponse(200, [
+                "success" => true,
+                "msg" => "Login realizado com sucesso!",
+                "username" => $envAdminUser,
+                "name" => $uname,
+                "token" => $token
+            ]);
         }
     }
     
