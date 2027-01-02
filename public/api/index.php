@@ -168,6 +168,12 @@ function autoSeedDatabase($pdo, $jwt_secret) {
           `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `site_content` (
+          `section_key` VARCHAR(64) PRIMARY KEY,
+          `content_json` LONGTEXT NOT NULL,
+          `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
         $pdo->exec("CREATE TABLE IF NOT EXISTS `mensagens` (
           `id` INT AUTO_INCREMENT PRIMARY KEY,
           `nome` VARCHAR(255) NOT NULL,
@@ -1103,6 +1109,154 @@ if ($route === '/api/admin/site-settings' && $method === 'POST') {
             sendResponse(500, ["error" => "Coluna ausente na tabela site_settings. Execute o schema.sql atualizado no banco de dados."]);
         }
         sendResponse(500, ["error" => "Erro de banco de dados ao salvar as configurações."]);
+    }
+}
+
+// -------------------------------------------------------------------------
+// PERSONALIZAÇÃO DE CONTEÚDO, IMAGENS E DESIGN SYSTEM (site_content)
+// -------------------------------------------------------------------------
+$allowedSiteContentSections = ['hero', 'services', 'about', 'values', 'contact', 'theme'];
+$themeColorKeys = ['primary', 'primaryDark', 'secondary', 'accent', 'pageBg', 'surfaceBg', 'headingText', 'bodyText', 'footerBg'];
+
+function isSafeSiteImageSrc($val) {
+    if (!is_string($val)) return false;
+    $trimmed = trim($val);
+    if ($trimmed === '') return true;
+    if (preg_match('/^https?:\/\/[^\s"\'<>]+$/i', $trimmed)) return true;
+    if (preg_match('/^\/uploads\/[a-zA-Z0-9._\/-]+$/i', $trimmed)) return true;
+    if (preg_match('/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/i', $trimmed)) return true;
+    return false;
+}
+
+if ($route === '/api/site-content' && $method === 'GET') {
+    header('Cache-Control: no-store');
+    $sections = new stdClass();
+    if ($pdo !== null) {
+        try {
+            $stmt = $pdo->query("SELECT section_key, content_json FROM site_content");
+            $map = [];
+            while ($row = $stmt->fetch()) {
+                $key = (string)($row['section_key'] ?? '');
+                if (!in_array($key, $allowedSiteContentSections, true)) continue;
+                $decoded = json_decode((string)($row['content_json'] ?? ''), true);
+                if (is_array($decoded)) {
+                    $map[$key] = $decoded;
+                }
+            }
+            $sections = empty($map) ? new stdClass() : $map;
+        } catch (Exception $e) {
+            $sections = new stdClass();
+        }
+    }
+    sendResponse(200, ["sections" => $sections]);
+}
+
+if ($route === '/api/admin/site-content' && $method === 'GET') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    header('Cache-Control: no-store');
+    try {
+        $stmt = $pdo->query("SELECT section_key, content_json, updated_at FROM site_content");
+        $map = [];
+        $updatedAt = [];
+        while ($row = $stmt->fetch()) {
+            $key = (string)($row['section_key'] ?? '');
+            if (!in_array($key, $allowedSiteContentSections, true)) continue;
+            $decoded = json_decode((string)($row['content_json'] ?? ''), true);
+            if (is_array($decoded)) {
+                $map[$key] = $decoded;
+                if (!empty($row['updated_at'])) {
+                    $updatedAt[$key] = (string)$row['updated_at'];
+                }
+            }
+        }
+        sendResponse(200, [
+            "sections" => empty($map) ? new stdClass() : $map,
+            "updatedAt" => empty($updatedAt) ? new stdClass() : $updatedAt
+        ]);
+    } catch (Exception $e) {
+        sendResponse(500, ["error" => "Erro de banco de dados ao carregar personalização do site."]);
+    }
+}
+
+if (preg_match('/^\/api\/admin\/site-content\/([a-zA-Z0-9_-]+)$/', $route, $m) && $method === 'POST') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    $section = trim($m[1]);
+    if (!in_array($section, $allowedSiteContentSections, true)) {
+        sendResponse(400, ["error" => "Seção inválida para personalização."]);
+    }
+    $rawBody = file_get_contents('php://input');
+    $body = json_decode($rawBody, true);
+    $payload = isset($body['content']) && is_array($body['content']) ? $body['content'] : null;
+    if ($payload === null) {
+        sendResponse(400, ["error" => "Dados inválidos enviados para a seção."]);
+    }
+
+    if ($section === 'theme') {
+        $sanitizedTheme = [];
+        foreach ($themeColorKeys as $key) {
+            $val = isset($payload[$key]) && is_string($payload[$key]) ? trim($payload[$key]) : '';
+            if (!preg_match('/^#[0-9a-fA-F]{6}$/', $val)) {
+                sendResponse(400, ["error" => "Cor inválida para \"{$key}\". Use o formato hexadecimal #RRGGBB."]);
+            }
+            $sanitizedTheme[$key] = strtolower($val);
+        }
+        $payload = $sanitizedTheme;
+    }
+
+    if ($section === 'hero') {
+        if (!isSafeSiteImageSrc($payload['mainImage'] ?? '')) {
+            sendResponse(400, ["error" => "Imagem principal inválida. Envie JPG/PNG/WebP/GIF ou URL http(s)."]);
+        }
+        if (!isSafeSiteImageSrc($payload['bgImage'] ?? '')) {
+            sendResponse(400, ["error" => "Imagem de fundo inválida. Envie JPG/PNG/WebP/GIF ou URL http(s)."]);
+        }
+    }
+
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) {
+        sendResponse(400, ["error" => "Não foi possível serializar o conteúdo da seção."]);
+    }
+    if (strlen($json) > 15 * 1024 * 1024) {
+        sendResponse(413, ["error" => "O conteúdo desta seção excedeu o limite máximo permitido."]);
+    }
+
+    try {
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_content (section_key, content_json)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE content_json = VALUES(content_json)"
+        );
+        $stmt->execute([$section, $json]);
+        sendResponse(200, [
+            "success" => true,
+            "section" => $section,
+            "content" => $payload,
+            "msg" => $section === 'theme' ? "Paleta de cores salva com sucesso!" : "Seção salva com sucesso!"
+        ]);
+    } catch (PDOException $e) {
+        $msg = $e->getMessage();
+        if (stripos($msg, 'max_allowed_packet') !== false || $e->getCode() === '22001') {
+            sendResponse(413, ["error" => "A imagem enviada é muito grande para o banco de dados. Reduza o tamanho ou use uma URL."]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao salvar o conteúdo da seção."]);
+    }
+}
+
+if (preg_match('/^\/api\/admin\/site-content\/([a-zA-Z0-9_-]+)$/', $route, $m) && $method === 'DELETE') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    $section = trim($m[1]);
+    if (!in_array($section, $allowedSiteContentSections, true)) {
+        sendResponse(400, ["error" => "Seção inválida."]);
+    }
+    try {
+        $stmt = $pdo->prepare("DELETE FROM site_content WHERE section_key = ?");
+        $stmt->execute([$section]);
+        sendResponse(200, ["success" => true, "section" => $section, "msg" => "Seção restaurada para o padrão."]);
+    } catch (Exception $e) {
+        sendResponse(500, ["error" => "Erro de banco de dados ao restaurar seção."]);
     }
 }
 

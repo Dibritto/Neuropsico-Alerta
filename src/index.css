@@ -66,3 +66,147 @@ html {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Dynamic Design System Variables (editable from Admin Panel) */
+:root {
+  --brand-primary: #06b6d4;
+  --brand-primary-dark: #0891b2;
+  --brand-secondary: #10b981;
+  --brand-accent: #3b82f6;
+  --surface-page: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-footer: #1e293b;
+  --text-heading: #1e293b;
+  --text-body: #475569;
+}
+
+.bg-brand-page {
+  background-color: var(--surface-page);
+}
+
+.bg-brand-card {
+  background-color: var(--surface-card);
+}
+
+.bg-brand-footer {
+  background-color: var(--surface-footer);
+}
+
+.text-brand-heading {
+  color: var(--text-heading);
+}
+
+.text-brand-body {
+  color: var(--text-body);
+}
+
+.text-brand-primary {
+  color: var(--brand-primary);
+}
+
+.text-brand-primary-dark {
+  color: var(--brand-primary-dark);
+}
+
+.text-brand-secondary {
+  color: var(--brand-secondary);
+}
+
+.text-brand-accent {
+  color: var(--brand-accent);
+}
+
+.bg-brand-primary {
+  background-color: var(--brand-primary);
+}
+
+.bg-brand-secondary {
+  background-color: var(--brand-secondary);
+}
+
+.bg-brand-accent {
+  background-color: var(--brand-accent);
+}
+
+.bg-brand-gradient {
+  background-image: linear-gradient(135deg, var(--brand-primary), var(--brand-secondary));
+}
+
+.bg-brand-accent-gradient {
+  background-image: linear-gradient(90deg, var(--brand-primary), var(--brand-accent));
+}
+
+.text-brand-gradient {
+  background-image: linear-gradient(90deg, var(--brand-primary), var(--brand-secondary));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.text-brand-accent-gradient {
+  background-image: linear-gradient(90deg, var(--brand-primary), var(--brand-accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-brand-primary-soft {
+  background-color: color-mix(in srgb, var(--brand-primary) 10%, transparent);
+}
+
+.bg-brand-secondary-soft {
+  background-color: color-mix(in srgb, var(--brand-secondary) 11%, transparent);
+}
+
+.bg-brand-accent-soft {
+  background-color: color-mix(in srgb, var(--brand-accent) 10%, transparent);
+}
+
+.border-brand-accent-soft {
+  border-color: color-mix(in srgb, var(--brand-accent) 22%, transparent);
+}
+
+.border-brand-primary-soft {
+  border-color: color-mix(in srgb, var(--brand-primary) 22%, transparent);
+}
+
+.btn-brand-gradient {
+  background-image: linear-gradient(90deg, var(--brand-primary), var(--brand-secondary));
+  color: #ffffff;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-brand-gradient:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 10px 25px -8px color-mix(in srgb, var(--brand-primary) 45%, transparent);
+}
+
+.btn-brand-primary {
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.btn-brand-primary:hover {
+  background-color: var(--brand-primary-dark);
+}
+
+.btn-brand-secondary {
+  background-color: var(--brand-secondary);
+  color: #ffffff;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.btn-brand-secondary:hover {
+  filter: brightness(0.92);
+}
+
+.hover-text-brand-primary:hover {
+  color: var(--brand-primary-dark);
+}
+
+.input-brand-focus:focus {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+}
+

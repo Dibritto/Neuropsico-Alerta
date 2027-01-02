@@ -36,9 +36,11 @@ import {
   Clock,
   UploadCloud,
   Trash2,
+  Palette,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
+import SiteCustomizerPanel from '../components/admin/SiteCustomizerPanel';
 
 interface NotificationState {
   tipo: 'success' | 'error' | 'info';
@@ -1163,6 +1165,7 @@ export default function AdminPage() {
     { name: 'Blog', icon: <FileText className="w-6 h-6" /> },
     { name: 'Mensagens', icon: <Mail className="w-6 h-6" />, badge: unreadCount },
     { name: 'Vendas', icon: <DollarSign className="w-6 h-6" /> },
+    { name: 'Personalizar Site', icon: <Palette className="w-6 h-6" /> },
     { name: 'Configurações', icon: <Settings className="w-6 h-6" /> },
   ];
 
@@ -1950,6 +1953,14 @@ export default function AdminPage() {
                 </div>
               )}
             </>
+          )}
+
+          {activeMenu === 'Personalizar Site' && (
+            <SiteCustomizerPanel
+              getToken={getToken}
+              onUnauthorized={handleUnauthorized}
+              showNotification={showNotification}
+            />
           )}
 
           {activeMenu === 'Configurações' && (

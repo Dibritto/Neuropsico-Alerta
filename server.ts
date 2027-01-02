@@ -311,6 +311,173 @@ app.post('/api/admin/site-settings', validateAuth, async (req, res) => {
   }
 });
 
+// Site Content (CMS sections, Hero images & Design System colors)
+const ALLOWED_SITE_CONTENT_SECTIONS = new Set(['hero', 'services', 'about', 'values', 'contact', 'theme']);
+const THEME_COLOR_KEYS = ['primary', 'primaryDark', 'secondary', 'accent', 'pageBg', 'surfaceBg', 'headingText', 'bodyText', 'footerBg'];
+
+function isSafeImageSrc(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (trimmed === '') return true;
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(trimmed)) return true;
+  if (/^\/uploads\/[a-zA-Z0-9._/-]+$/i.test(trimmed)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true;
+  return false;
+}
+
+function isHexColor(value: unknown): boolean {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim());
+}
+
+app.get('/api/site-content', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isDbConnected) {
+    return res.json({ sections: {} });
+  }
+  try {
+    const db = await getDb();
+    const [rows]: any = await db.execute('SELECT section_key, content_json FROM site_content');
+    const sections: Record<string, any> = {};
+    for (const row of rows || []) {
+      if (!ALLOWED_SITE_CONTENT_SECTIONS.has(row.section_key)) continue;
+      try {
+        sections[row.section_key] = JSON.parse(row.content_json);
+      } catch {
+        // Skip malformed row gracefully
+      }
+    }
+    return res.json({ sections });
+  } catch (err: any) {
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.json({ sections: {} });
+    }
+    console.error('Failed to load public site_content:', err.message);
+    return res.json({ sections: {} });
+  }
+});
+
+app.get('/api/admin/site-content', validateAuth, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const db = await getDb();
+    const [rows]: any = await db.execute('SELECT section_key, content_json, updated_at FROM site_content');
+    const sections: Record<string, any> = {};
+    const updatedAt: Record<string, string> = {};
+    for (const row of rows || []) {
+      if (!ALLOWED_SITE_CONTENT_SECTIONS.has(row.section_key)) continue;
+      try {
+        sections[row.section_key] = JSON.parse(row.content_json);
+        if (row.updated_at) updatedAt[row.section_key] = String(row.updated_at);
+      } catch {
+        // ignore malformed row
+      }
+    }
+    return res.json({ sections, updatedAt });
+  } catch (err: any) {
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error('Failed to load admin site_content:', err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao carregar personalização do site.' });
+  }
+});
+
+app.post('/api/admin/site-content/:section', validateAuth, async (req, res) => {
+  const section = String(req.params.section || '').trim();
+  if (!ALLOWED_SITE_CONTENT_SECTIONS.has(section)) {
+    return res.status(400).json({ error: 'Seção inválida para personalização.' });
+  }
+  const payload = req.body?.content;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return res.status(400).json({ error: 'Dados inválidos enviados para a seção.' });
+  }
+
+  if (section === 'theme') {
+    const sanitizedTheme: Record<string, string> = {};
+    for (const key of THEME_COLOR_KEYS) {
+      const val = payload[key];
+      if (!isHexColor(val)) {
+        return res.status(400).json({ error: `Cor inválida para "${key}". Use o formato hexadecimal #RRGGBB.` });
+      }
+      sanitizedTheme[key] = val.trim().toLowerCase();
+    }
+    try {
+      const db = await getDb();
+      await db.execute(
+        `INSERT INTO site_content (section_key, content_json)
+         VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE content_json = VALUES(content_json)`,
+        [section, JSON.stringify(sanitizedTheme)]
+      );
+      return res.json({ success: true, section, content: sanitizedTheme, msg: 'Paleta de cores salva com sucesso!' });
+    } catch (err: any) {
+      if (isDbConnectionError(err)) {
+        isDbConnected = false;
+        return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+      }
+      console.error('SQL save theme failed:', err.message);
+      return res.status(500).json({ error: 'Erro ao salvar paleta de cores no banco de dados.' });
+    }
+  }
+
+  if (section === 'hero') {
+    if (!isSafeImageSrc(payload.mainImage ?? '')) {
+      return res.status(400).json({ error: 'Imagem principal inválida. Envie uma imagem JPG/PNG/WebP/GIF ou use uma URL http(s).' });
+    }
+    if (!isSafeImageSrc(payload.bgImage ?? '')) {
+      return res.status(400).json({ error: 'Imagem de fundo inválida. Envie uma imagem JPG/PNG/WebP/GIF ou use uma URL http(s).' });
+    }
+  }
+
+  const serialized = JSON.stringify(payload);
+  if (serialized.length > 15 * 1024 * 1024) {
+    return res.status(413).json({ error: 'O conteúdo desta seção excedeu o limite máximo permitido.' });
+  }
+
+  try {
+    const db = await getDb();
+    await db.execute(
+      `INSERT INTO site_content (section_key, content_json)
+       VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE content_json = VALUES(content_json)`,
+      [section, serialized]
+    );
+    return res.json({ success: true, section, content: payload, msg: 'Seção salva com sucesso!' });
+  } catch (err: any) {
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    if (err?.code === 'ER_DATA_TOO_LONG' || err?.code === 'ER_NET_PACKET_TOO_LARGE' || /max_allowed_packet|packet too large/i.test(err?.message || '')) {
+      return res.status(413).json({ error: 'A imagem enviada é muito grande para o banco de dados. Reduza o tamanho ou use uma URL.' });
+    }
+    console.error(`SQL save site_content (${section}) failed:`, err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao salvar o conteúdo da seção.' });
+  }
+});
+
+app.delete('/api/admin/site-content/:section', validateAuth, async (req, res) => {
+  const section = String(req.params.section || '').trim();
+  if (!ALLOWED_SITE_CONTENT_SECTIONS.has(section)) {
+    return res.status(400).json({ error: 'Seção inválida.' });
+  }
+  try {
+    const db = await getDb();
+    await db.execute('DELETE FROM site_content WHERE section_key = ?', [section]);
+    return res.json({ success: true, section, msg: 'Seção restaurada para o padrão.' });
+  } catch (err: any) {
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error(`SQL delete site_content (${section}) failed:`, err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao restaurar seção.' });
+  }
+});
+
+
 app.get('/api/admin/profile/diagnostic', validateAuth, async (req: any, res) => {
   try {
     const db = await getDb();
@@ -1088,6 +1255,12 @@ async function initDb() {
       \`instagram\` VARCHAR(150) DEFAULT NULL,
       \`facebook\` VARCHAR(150) DEFAULT NULL,
       \`horario_funcionamento\` VARCHAR(255) DEFAULT 'Segunda a Sexta: 08:00 às 18:00',
+      \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
+
+    await db.execute(`CREATE TABLE IF NOT EXISTS \`site_content\` (
+      \`section_key\` VARCHAR(64) PRIMARY KEY,
+      \`content_json\` LONGTEXT NOT NULL,
       \`updated_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
 
