@@ -310,7 +310,16 @@ app.get('/api/profile/:username', async (req, res) => {
   }
   try {
     const db = await getDb();
-    const [rows]: any = await db.execute('SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1', [req.params.username]);
+    const requested = req.params.username;
+    let [rows]: any = await db.execute(
+      'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1',
+      [requested]
+    );
+    if ((!rows || !rows[0]) && requested === 'admin') {
+      [rows] = await db.execute(
+        "SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1"
+      );
+    }
     if (rows && rows[0]) {
       return res.json(rows[0]);
     }

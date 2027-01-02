@@ -1531,6 +1531,10 @@ if (preg_match('#^/api/profile/([a-zA-Z0-9_-]+)$#', $route, $matches) && $method
     $stmt = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
     $stmt->execute([$username]);
     $res = $stmt->fetch();
+    if (!$res && $username === 'admin') {
+        $stmtFallback = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1");
+        $res = $stmtFallback->fetch();
+    }
     if ($res) {
         sendResponse(200, $res);
     } else {

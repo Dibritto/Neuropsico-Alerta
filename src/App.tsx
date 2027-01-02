@@ -48,6 +48,7 @@ export default function App() {
                 <Route path="/carrinho" element={<CheckoutPage />} />
                 <Route path="/blog" element={<BlogPage />} />
                 <Route path="/blog/:slug" element={<BlogPostPage />} />
+                <Route path="/perfil" element={<PublicProfilePage />} />
                 <Route path="/perfil/:username" element={<PublicProfilePage />} />
                 <Route path="/privacidade" element={<LegalPage />} />
                 <Route path="/termos" element={<LegalPage />} />
