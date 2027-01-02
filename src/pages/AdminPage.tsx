@@ -140,7 +140,19 @@ const ImageUploader = ({
         canvas.height = Math.round(height);
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/webp', 0.78);
+        let dataUrl = canvas.toDataURL('image/webp', 0.78);
+        // Safari/alguns navegadores retornam PNG quando WebP não é suportado pelo canvas
+        const mime = dataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+        if (mime === 'image/jpeg') {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        }
+        const maxChars = 350000;
+        if (dataUrl.length > maxChars) {
+          dataUrl = canvas.toDataURL(mime, 0.62);
+        }
+        if (dataUrl.length > maxChars) {
+          dataUrl = canvas.toDataURL(mime, 0.48);
+        }
         onChange(dataUrl);
       };
       img.onerror = () => {
@@ -279,6 +291,10 @@ export default function AdminPage() {
     instagram: '',
     linkedin: '',
     password: '',
+  });
+  const [savedProfileMedia, setSavedProfileMedia] = useState<{ avatar: string; capa: string }>({
+    avatar: '',
+    capa: '',
   });
 
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
@@ -434,6 +450,10 @@ export default function AdminPage() {
       setUserProfile({
         ...profileRes.value,
         password: '',
+      });
+      setSavedProfileMedia({
+        avatar: profileRes.value.avatar || '',
+        capa: profileRes.value.capa || '',
       });
     } else {
       nextErrors.perfil =
@@ -803,24 +823,34 @@ export default function AdminPage() {
       setProfileDiagnosticLogs([...newLogs]);
     };
 
+    const currentAvatar = userProfile.avatar || '';
+    const currentCapa = userProfile.capa || '';
     const payload: Record<string, any> = {
       nome: trimmedName,
       telefone: userProfile.telefone || '',
-      avatar: userProfile.avatar || '',
-      capa: userProfile.capa || '',
       especialidade: userProfile.especialidade || '',
       bio: userProfile.bio || '',
       instagram: userProfile.instagram || '',
       linkedin: userProfile.linkedin || '',
     };
+    if (currentAvatar !== savedProfileMedia.avatar) {
+      payload.avatar = currentAvatar;
+    }
+    if (currentCapa !== savedProfileMedia.capa) {
+      payload.capa = currentCapa;
+    }
     if (userProfile.password) {
       payload.password = userProfile.password;
     }
 
     const redactedPayload = {
       ...payload,
-      avatar: payload.avatar ? `[imagem ${payload.avatar.length} chars]` : '',
-      capa: payload.capa ? `[imagem ${payload.capa.length} chars]` : '',
+      ...(Object.prototype.hasOwnProperty.call(payload, 'avatar')
+        ? { avatar: payload.avatar ? `[imagem ${payload.avatar.length} chars]` : '(removida)' }
+        : {}),
+      ...(Object.prototype.hasOwnProperty.call(payload, 'capa')
+        ? { capa: payload.capa ? `[imagem ${payload.capa.length} chars]` : '(removida)' }
+        : {}),
       ...(payload.password ? { password: '***' } : {}),
     };
 
@@ -841,22 +871,48 @@ export default function AdminPage() {
       if (res.status === 401) return handleUnauthorized();
       const rawText = await res.text();
       const responseData = rawText ? parseJsonSafe(rawText) : {};
+      const isJsonResponse = rawText.trim().startsWith('{') || rawText.trim().startsWith('[');
       addLog(`Status da API: ${res.status}`);
-      addLog(`Resposta da API: ${rawText ? JSON.stringify(responseData) : '(resposta vazia)'}`);
+      addLog(
+        `Resposta da API: ${
+          rawText
+            ? isJsonResponse
+              ? JSON.stringify(responseData)
+              : rawText.slice(0, 300)
+            : '(resposta vazia)'
+        }`
+      );
 
       if (!res.ok) {
-        const fallbackMsg =
-          res.status === 413
-            ? 'Imagens muito grandes para o servidor. Reduza o tamanho da imagem ou use uma URL externa.'
-            : `Falha ao atualizar perfil (HTTP ${res.status}).`;
+        let fallbackMsg = `Falha ao atualizar perfil (HTTP ${res.status}).`;
+        if (res.status === 413) {
+          fallbackMsg = 'Imagens muito grandes para o servidor. Reduza o tamanho da imagem ou use uma URL externa.';
+        } else if (res.status === 403 && !isJsonResponse) {
+          fallbackMsg = 'Requisição bloqueada pelo firewall/servidor (HTTP 403). Tente usar uma URL externa para imagens.';
+        } else if (res.status >= 500 && !isJsonResponse) {
+          fallbackMsg = 'Erro interno no servidor PHP/banco de dados (HTTP ' + res.status + '). Verifique o log da atualização abaixo.';
+        }
         showNotification('error', responseData?.error || fallbackMsg);
+        return;
+      }
+
+      if (!isJsonResponse || !responseData?.success) {
+        showNotification('error', responseData?.error || 'Resposta inesperada da API ao salvar o perfil.');
         return;
       }
 
       if (responseData?.profile && typeof responseData.profile === 'object') {
         setUserProfile({ ...responseData.profile, password: '' });
+        setSavedProfileMedia({
+          avatar: responseData.profile.avatar || '',
+          capa: responseData.profile.capa || '',
+        });
       } else {
         setUserProfile((prev: any) => ({ ...prev, password: '' }));
+        setSavedProfileMedia({
+          avatar: currentAvatar,
+          capa: currentCapa,
+        });
       }
       showNotification('success', 'Perfil atualizado com sucesso no banco de dados!');
       await loadData();

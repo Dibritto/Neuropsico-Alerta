@@ -191,70 +191,64 @@ function autoSeedDatabase($pdo, $jwt_secret) {
           `data_venda` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
-        // --- AUTO schema migrations to prevent '#1054 - Unknown column/category' on production hostinger ---
+        // --- AUTO schema migrations (verifica colunas reais antes de alterar, sem depender de AFTER) ---
+        $ensureColumn = function($table, $column, $definition) use ($pdo) {
+            try {
+                $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
+                $stmt->execute([$column]);
+                if (!$stmt->fetch()) {
+                    $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
+                }
+            } catch (Exception $e) { /* ignore */ }
+        };
+
+        $ensureLongText = function($table, $column, $nullable = true) use ($pdo) {
+            try {
+                $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$table}` LIKE ?");
+                $stmt->execute([$column]);
+                $col = $stmt->fetch();
+                if ($col && stripos((string)($col['Type'] ?? ''), 'longtext') === false) {
+                    $nullSql = $nullable ? 'DEFAULT NULL' : 'NOT NULL';
+                    $pdo->exec("ALTER TABLE `{$table}` MODIFY COLUMN `{$column}` LONGTEXT {$nullSql}");
+                }
+            } catch (Exception $e) { /* ignore */ }
+        };
+
+        $ensureColumn('produtos', 'categoria', 'VARCHAR(100) NOT NULL');
+        $ensureColumn('blog_posts', 'categoria', 'VARCHAR(150) NOT NULL');
+
+        $ensureColumn('usuarios', 'avatar', 'LONGTEXT DEFAULT NULL');
+        $ensureColumn('usuarios', 'capa', 'LONGTEXT DEFAULT NULL');
+        $ensureColumn('usuarios', 'telefone', 'VARCHAR(30) DEFAULT NULL');
+        $ensureColumn('usuarios', 'nivel', "VARCHAR(20) DEFAULT 'admin'");
+        $ensureColumn('usuarios', 'bio', 'TEXT DEFAULT NULL');
+        $ensureColumn('usuarios', 'especialidade', 'VARCHAR(150) DEFAULT NULL');
+        $ensureColumn('usuarios', 'instagram', 'VARCHAR(150) DEFAULT NULL');
+        $ensureColumn('usuarios', 'linkedin', 'VARCHAR(150) DEFAULT NULL');
+
+        $ensureLongText('usuarios', 'avatar', true);
+        $ensureLongText('usuarios', 'capa', true);
+        $ensureLongText('produtos', 'imagem', false);
+        $ensureLongText('blog_posts', 'imagem', false);
+
         try {
-            @$pdo->exec("ALTER TABLE `produtos` ADD COLUMN `categoria` VARCHAR(100) NOT NULL AFTER `slug`");
+            $colPass = $pdo->query("SHOW COLUMNS FROM `usuarios` LIKE 'senha_hash'")->fetch();
+            if ($colPass && preg_match('/varchar\((\d+)\)/i', (string)($colPass['Type'] ?? ''), $m) && intval($m[1]) < 255) {
+                $pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL");
+            }
         } catch (Exception $e) { /* ignore */ }
 
         try {
-            @$pdo->exec("ALTER TABLE `blog_posts` ADD COLUMN `categoria` VARCHAR(150) NOT NULL AFTER `slug`");
+            $hasRespondida = $pdo->query("SHOW COLUMNS FROM `mensagens` LIKE 'respondida'")->fetch();
+            $hasLida = $pdo->query("SHOW COLUMNS FROM `mensagens` LIKE 'lida'")->fetch();
+            if ($hasRespondida && !$hasLida) {
+                $pdo->exec("ALTER TABLE `mensagens` CHANGE COLUMN `respondida` `lida` TINYINT(1) DEFAULT 0");
+            } elseif (!$hasLida) {
+                $pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0");
+            }
         } catch (Exception $e) { /* ignore */ }
 
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `nivel` VARCHAR(20) DEFAULT 'admin' AFTER `telefone`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `capa` LONGTEXT DEFAULT NULL AFTER `avatar`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `capa` LONGTEXT");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `bio` TEXT DEFAULT NULL AFTER `nivel`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `especialidade` VARCHAR(150) DEFAULT NULL AFTER `bio`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `instagram` VARCHAR(150) DEFAULT NULL AFTER `especialidade`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `usuarios` ADD COLUMN `linkedin` VARCHAR(150) DEFAULT NULL AFTER `instagram`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `mensagens` CHANGE COLUMN `respondida` `lida` TINYINT(1) DEFAULT 0");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `site_settings` ADD COLUMN `horario_funcionamento` VARCHAR(255) DEFAULT NULL AFTER `facebook`");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `produtos` MODIFY COLUMN `imagem` LONGTEXT");
-        } catch (Exception $e) { /* ignore */ }
-
-        try {
-            @$pdo->exec("ALTER TABLE `blog_posts` MODIFY COLUMN `imagem` LONGTEXT");
-        } catch (Exception $e) { /* ignore */ }
+        $ensureColumn('site_settings', 'horario_funcionamento', 'VARCHAR(255) DEFAULT NULL');
 
         // 0. Popular usuário admin somente se vazio e se ADMIN_USER/ADMIN_PASSWORD estiverem configurados
         $stmtUsers = $pdo->query("SELECT COUNT(*) FROM usuarios");
@@ -407,6 +401,9 @@ $route = strtok($request_uri, '?');
 $api_pos = strpos($route, '/api/');
 if ($api_pos !== false) {
     $route = substr($route, $api_pos);
+}
+if ($route !== '/api/') {
+    $route = rtrim($route, '/');
 }
 
 $method = $_SERVER['REQUEST_METHOD'];
@@ -1112,26 +1109,62 @@ if ($route === '/api/admin/site-settings' && $method === 'POST') {
 if ($route === '/api/admin/profile/diagnostic' && $method === 'GET') {
     $user_data = validateAuth($jwt_secret);
     checkDbConnection();
-    sendResponse(200, [
-        "success" => true,
-        "msg" => "Banco de dados funcional para Perfil"
-    ]);
+    $userId = isset($user_data['id']) ? intval($user_data['id']) : 0;
+    try {
+        $cols = $pdo->query("SHOW COLUMNS FROM usuarios")->fetchAll();
+        $stmt = $pdo->prepare("SELECT id, nome, usuario, telefone, nivel, bio, especialidade, instagram, linkedin, (avatar IS NOT NULL AND avatar <> '') AS tem_avatar, (capa IS NOT NULL AND capa <> '') AS tem_capa FROM usuarios WHERE id = ? LIMIT 1");
+        $stmt->execute([$userId]);
+        sendResponse(200, [
+            "success" => true,
+            "user_id" => $userId,
+            "database_user_record" => $stmt->fetch() ?: null,
+            "table_columns" => $cols
+        ]);
+    } catch (PDOException $e) {
+        sendResponse(500, [
+            "error" => "Erro ao diagnosticar tabela usuarios.",
+            "code" => $e->getCode()
+        ]);
+    }
 }
 
-if (preg_match('#^/api/profile/([a-zA-Z0-9_-]+)$#', $route, $matches) && $method === 'GET') {
+if (preg_match('#^/api/profile/([a-zA-Z0-9_.-]+)$#', $route, $matches) && $method === 'GET') {
     checkDbConnection();
     $username = $matches[1];
-    $stmt = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
-    $stmt->execute([$username]);
-    $res = $stmt->fetch();
-    if (!$res && $username === 'admin') {
-        $stmtFallback = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1");
-        $res = $stmtFallback->fetch();
+    if (strpos($username, '..') !== false) {
+        sendResponse(400, ["error" => "Perfil inválido."]);
     }
-    if ($res) {
-        sendResponse(200, $res);
-    } else {
-        sendResponse(404, ["error" => "Perfil não encontrado"]);
+    try {
+        $stmt = $pdo->prepare("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1");
+        $stmt->execute([$username]);
+        $res = $stmt->fetch();
+        if (!$res && $username === 'admin') {
+            $stmtFallback = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1");
+            $res = $stmtFallback->fetch();
+            if (!$res) {
+                $stmtAny = $pdo->query("SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios ORDER BY id ASC LIMIT 1");
+                $res = $stmtAny->fetch();
+            }
+        }
+        if ($res) {
+            sendResponse(200, $res);
+        } else {
+            sendResponse(404, ["error" => "Perfil não encontrado"]);
+        }
+    } catch (PDOException $e) {
+        $sqlState = $e->getCode();
+        if ($sqlState === '42S22') {
+            sendResponse(500, [
+                "error" => "Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados.",
+                "unavailable" => true,
+                "code" => $sqlState
+            ]);
+        }
+        sendResponse(500, [
+            "error" => "Erro de banco de dados ao carregar perfil.",
+            "unavailable" => true,
+            "code" => $sqlState
+        ]);
     }
 }
 
@@ -1152,7 +1185,17 @@ if ($route === '/api/admin/profile' && $method === 'GET') {
         }
         sendResponse(200, $res);
     } catch (PDOException $e) {
-        sendResponse(500, ["error" => "Erro de banco de dados ao carregar perfil."]);
+        $sqlState = $e->getCode();
+        if ($sqlState === '42S22') {
+            sendResponse(500, [
+                "error" => "Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados.",
+                "code" => $sqlState
+            ]);
+        }
+        sendResponse(500, [
+            "error" => "Erro de banco de dados ao carregar perfil.",
+            "code" => $sqlState
+        ]);
     }
 }
 
@@ -1196,6 +1239,9 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
             if (array_key_exists($field, $input)) {
                 $val = $input[$field] === null ? '' : trim((string)$input[$field]);
                 if (($field === 'avatar' || $field === 'capa') && $val !== '') {
+                    if (strpos($val, 'uploads/') === 0) {
+                        $val = '/' . $val;
+                    }
                     $isValidImg = (bool)preg_match('#^(data:image/(jpeg|jpg|png|webp|gif);base64,|https?://|/uploads/)#i', $val);
                     if (!$isValidImg) {
                         sendResponse(400, ["error" => "URL ou formato de imagem inválido para o campo {$field}."]);
@@ -1223,17 +1269,21 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
-        // Sincroniza autor_nome / autor_cargo apenas com os valores reais anteriores do banco
-        $nextName = array_key_exists('nome', $input) ? trim((string)($input['nome'] ?? '')) : $oldName;
-        $nextCargo = array_key_exists('especialidade', $input) ? trim((string)($input['especialidade'] ?? '')) : $oldCargo;
+        // Sincroniza autor_nome / autor_cargo apenas com os valores reais anteriores do banco (sem impedir o salvamento do perfil)
+        try {
+            $nextName = array_key_exists('nome', $input) ? trim((string)($input['nome'] ?? '')) : $oldName;
+            $nextCargo = array_key_exists('especialidade', $input) ? trim((string)($input['especialidade'] ?? '')) : $oldCargo;
 
-        if ($nextName !== '' && $oldName !== '' && $nextName !== $oldName) {
-            $pdo->prepare("UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
-            $pdo->prepare("UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
-        }
-        if ($nextCargo !== '' && $oldCargo !== '' && $nextCargo !== $oldCargo) {
-            $pdo->prepare("UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
-            $pdo->prepare("UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
+            if ($nextName !== '' && $oldName !== '' && $nextName !== $oldName) {
+                $pdo->prepare("UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
+                $pdo->prepare("UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
+            }
+            if ($nextCargo !== '' && $oldCargo !== '' && $nextCargo !== $oldCargo) {
+                $pdo->prepare("UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
+                $pdo->prepare("UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
+            }
+        } catch (PDOException $syncErr) {
+            // Não invalida a atualização já gravada em usuarios
         }
 
         $refetch = $pdo->prepare("SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1");
@@ -1247,13 +1297,14 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
         ]);
     } catch (PDOException $e) {
         $sqlState = $e->getCode();
-        if ($sqlState === '22001') {
-            sendResponse(413, ["error" => "A imagem enviada é muito grande para a coluna do banco de dados. Altere avatar/capa para LONGTEXT ou reduza a imagem."]);
+        $msg = $e->getMessage();
+        if ($sqlState === '22001' || stripos($msg, 'max_allowed_packet') !== false || stripos($msg, 'packet too large') !== false) {
+            sendResponse(413, ["error" => "A imagem enviada é muito grande para o banco de dados. Reduza a imagem ou use uma URL externa.", "code" => $sqlState]);
         }
         if ($sqlState === '42S22') {
-            sendResponse(500, ["error" => "Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados."]);
+            sendResponse(500, ["error" => "Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados.", "code" => $sqlState]);
         }
-        sendResponse(500, ["error" => "Erro de banco de dados ao salvar o perfil."]);
+        sendResponse(500, ["error" => "Erro de banco de dados ao salvar o perfil (código {$sqlState}).", "code" => $sqlState]);
     }
 }
 

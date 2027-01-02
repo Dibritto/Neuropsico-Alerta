@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import mysql from 'mysql2/promise';
+import dns from 'dns/promises';
+import net from 'net';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -80,7 +82,7 @@ function isDbConnectionError(err: any): boolean {
 
 let lastDbError: { code?: string; message?: string } | null = null;
 
-const pool = mysql.createPool(dbConfig);
+let pool = mysql.createPool(dbConfig);
 
 async function getDb() {
   return pool;
@@ -331,6 +333,9 @@ app.get('/api/profile/:username', async (req, res) => {
   try {
     const db = await getDb();
     const requested = req.params.username;
+    if (requested.includes('..') || !/^[a-zA-Z0-9_.-]+$/.test(requested)) {
+      return res.status(400).json({ error: 'Perfil inválido.' });
+    }
     let [rows]: any = await db.execute(
       'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1',
       [requested]
@@ -339,6 +344,11 @@ app.get('/api/profile/:username', async (req, res) => {
       [rows] = await db.execute(
         "SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE nivel = 'admin' ORDER BY id ASC LIMIT 1"
       );
+      if (!rows || !rows[0]) {
+        [rows] = await db.execute(
+          'SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios ORDER BY id ASC LIMIT 1'
+        );
+      }
     }
     if (rows && rows[0]) {
       return res.json(rows[0]);
@@ -392,15 +402,18 @@ app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
 
     for (const field of allowedFields) {
       if (Object.prototype.hasOwnProperty.call(input, field)) {
-        const val = input[field] == null ? '' : String(input[field]);
+        let val = input[field] == null ? '' : String(input[field]).trim();
         if ((field === 'avatar' || field === 'capa') && val !== '') {
-          const isAllowedImage = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/.test(val) || /^https?:\/\//i.test(val) || val.startsWith('/uploads/');
+          if (val.startsWith('uploads/')) {
+            val = '/' + val;
+          }
+          const isAllowedImage = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(val) || /^https?:\/\//i.test(val) || val.startsWith('/uploads/');
           if (!isAllowedImage) {
             return res.status(400).json({ error: `URL ou formato de imagem inválido para o campo ${field}.` });
           }
         }
         fields.push(`\`${field}\` = ?`);
-        params.push(field === 'avatar' || field === 'capa' ? val.trim() : val.trim());
+        params.push(val);
       }
     }
 
@@ -419,17 +432,21 @@ app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
     params.push(userId);
     await db.execute(`UPDATE usuarios SET ${fields.join(', ')} WHERE id = ?`, params);
 
-    // Sincroniza autor_nome / autor_cargo somente com os valores reais anteriores do banco
-    const nextName = Object.prototype.hasOwnProperty.call(input, 'nome') ? String(input.nome ?? '').trim() : oldName;
-    const nextCargo = Object.prototype.hasOwnProperty.call(input, 'especialidade') ? String(input.especialidade ?? '').trim() : oldCargo;
+    // Sincroniza autor_nome / autor_cargo somente com os valores reais anteriores do banco (sem impedir o salvamento do perfil)
+    try {
+      const nextName = Object.prototype.hasOwnProperty.call(input, 'nome') ? String(input.nome ?? '').trim() : oldName;
+      const nextCargo = Object.prototype.hasOwnProperty.call(input, 'especialidade') ? String(input.especialidade ?? '').trim() : oldCargo;
 
-    if (nextName && oldName && nextName !== oldName) {
-      await db.execute('UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
-      await db.execute('UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
-    }
-    if (nextCargo && oldCargo && nextCargo !== oldCargo) {
-      await db.execute('UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
-      await db.execute('UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
+      if (nextName && oldName && nextName !== oldName) {
+        await db.execute('UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
+        await db.execute('UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
+      }
+      if (nextCargo && oldCargo && nextCargo !== oldCargo) {
+        await db.execute('UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
+        await db.execute('UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
+      }
+    } catch (syncErr: any) {
+      console.warn('Author metadata sync skipped:', syncErr?.message);
     }
 
     const [updatedRows]: any = await db.execute(
@@ -447,14 +464,14 @@ app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
       isDbConnected = false;
       return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
     }
-    if (err?.code === 'ER_DATA_TOO_LONG' || err?.code === 'ER_NET_PACKET_TOO_LARGE') {
+    if (err?.code === 'ER_DATA_TOO_LONG' || err?.code === 'ER_NET_PACKET_TOO_LARGE' || /max_allowed_packet|packet too large/i.test(err?.message || '')) {
       return res.status(413).json({ error: 'A imagem enviada é muito grande para o banco de dados. Reduza o tamanho da imagem ou use uma URL.' });
     }
     if (err?.code === 'ER_BAD_FIELD_ERROR') {
       return res.status(500).json({ error: 'Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados.' });
     }
     console.error("SQL profile update failed:", err.message);
-    return res.status(500).json({ error: 'Erro de banco de dados ao salvar o perfil.' });
+    return res.status(500).json({ error: `Erro de banco de dados ao salvar o perfil (${err?.code || 'ERR'}).` });
   }
 });
 
@@ -971,9 +988,41 @@ app.get('/api/health', (req, res) => {
 
 async function initDb() {
   try {
-    const db = pool;
+    let db = pool;
     // Test connection directly against configured database so shared hosts without CREATE DATABASE work.
-    await db.execute('SELECT 1');
+    try {
+      await db.execute('SELECT 1');
+    } catch (firstErr: any) {
+      const host = dbConfig.host;
+      const shouldTryIpv4 =
+        firstErr?.code === 'ER_ACCESS_DENIED_ERROR' &&
+        host &&
+        host !== 'localhost' &&
+        net.isIP(host) === 0;
+
+      if (!shouldTryIpv4) {
+        throw firstErr;
+      }
+
+      const ipv4List = await dns.resolve4(host).catch(() => [] as string[]);
+      if (ipv4List.length === 0) {
+        throw firstErr;
+      }
+
+      console.warn(`MySQL access denied over default resolution (likely IPv6). Retrying over IPv4 (${ipv4List[0]})...`);
+      const ipv4Pool = mysql.createPool({ ...dbConfig, host: ipv4List[0] });
+      try {
+        await ipv4Pool.execute('SELECT 1');
+        const oldPool = pool;
+        pool = ipv4Pool;
+        db = pool;
+        oldPool.end().catch(() => {});
+        console.log(`Database connection succeeded over IPv4 (${ipv4List[0]}).`);
+      } catch (ipv4Err: any) {
+        ipv4Pool.end().catch(() => {});
+        throw ipv4Err;
+      }
+    }
     console.log('Database connection verified. Checking schema...');
 
     // Create Tables
@@ -1071,104 +1120,70 @@ async function initDb() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
 
     // --- AUTO schema migrations to prevent '#1054 - Unknown column/category' ---
-    try {
-      await db.execute('ALTER TABLE `produtos` ADD COLUMN `categoria` VARCHAR(100) NOT NULL AFTER `slug`');
-    } catch (e) { /* Coluna category já existe ou ignore */ }
+    const ensureColumn = async (table: string, column: string, definition: string) => {
+      try {
+        const [cols]: any = await db.execute(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [column]);
+        if (!cols || cols.length === 0) {
+          await db.execute(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
+        }
+      } catch (e) { /* ignore */ }
+    };
+
+    const ensureLongText = async (table: string, column: string, nullable = true) => {
+      try {
+        const [cols]: any = await db.execute(`SHOW COLUMNS FROM \`${table}\` LIKE ?`, [column]);
+        if (cols && cols[0] && !String(cols[0].Type || '').toLowerCase().includes('longtext')) {
+          await db.execute(`ALTER TABLE \`${table}\` MODIFY COLUMN \`${column}\` LONGTEXT ${nullable ? 'DEFAULT NULL' : 'NOT NULL'}`);
+        }
+      } catch (e) { /* ignore */ }
+    };
+
+    await ensureColumn('produtos', 'categoria', 'VARCHAR(100) NOT NULL');
+    await ensureColumn('blog_posts', 'categoria', 'VARCHAR(150) NOT NULL');
+
+    await ensureColumn('usuarios', 'avatar', 'LONGTEXT DEFAULT NULL');
+    await ensureColumn('usuarios', 'capa', 'LONGTEXT DEFAULT NULL');
+    await ensureColumn('usuarios', 'telefone', 'VARCHAR(30) DEFAULT NULL');
+    await ensureColumn('usuarios', 'nivel', "VARCHAR(20) DEFAULT 'admin'");
+    await ensureColumn('usuarios', 'bio', 'TEXT DEFAULT NULL');
+    await ensureColumn('usuarios', 'especialidade', 'VARCHAR(150) DEFAULT NULL');
+    await ensureColumn('usuarios', 'instagram', 'VARCHAR(150) DEFAULT NULL');
+    await ensureColumn('usuarios', 'linkedin', 'VARCHAR(150) DEFAULT NULL');
+
+    await ensureColumn('vendas', 'pedido_id', 'VARCHAR(50) DEFAULT NULL');
+    await ensureColumn('vendas', 'produto_id', 'INT DEFAULT NULL');
+    await ensureColumn('vendas', 'produto_nome', 'VARCHAR(255) DEFAULT NULL');
+    await ensureColumn('vendas', 'produto_titulo', 'VARCHAR(255) DEFAULT NULL');
+    await ensureColumn('vendas', 'metodo_pagamento', "VARCHAR(50) DEFAULT 'PIX'");
+    await ensureColumn('vendas', 'data_venda', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
 
     try {
-      await db.execute('ALTER TABLE `blog_posts` ADD COLUMN `categoria` VARCHAR(150) NOT NULL AFTER `slug`');
-    } catch (e) { /* Coluna category já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `avatar` VARCHAR(255) DEFAULT NULL AFTER `senha_hash`');
-    } catch (e) { /* Coluna avatar já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `telefone` VARCHAR(30) DEFAULT NULL AFTER `avatar`');
-    } catch (e) { /* Coluna telefone já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `capa` VARCHAR(255) DEFAULT NULL AFTER `avatar`');
+      await db.execute("ALTER TABLE `vendas` MODIFY COLUMN `status` VARCHAR(50) DEFAULT 'Pendente'");
     } catch (e) { /* ignore */ }
 
     try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `nivel` VARCHAR(20) DEFAULT \'admin\' AFTER `telefone`');
-    } catch (e) { /* Coluna nivel já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `bio` TEXT DEFAULT NULL AFTER `nivel`');
+      const [hasRespondida]: any = await db.execute("SHOW COLUMNS FROM `mensagens` LIKE 'respondida'");
+      const [hasLida]: any = await db.execute("SHOW COLUMNS FROM `mensagens` LIKE 'lida'");
+      if (hasRespondida?.length && !hasLida?.length) {
+        await db.execute('ALTER TABLE `mensagens` CHANGE COLUMN `respondida` `lida` TINYINT(1) DEFAULT 0');
+      } else if (!hasLida?.length) {
+        await db.execute('ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0');
+      }
     } catch (e) { /* ignore */ }
 
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `especialidade` VARCHAR(150) DEFAULT NULL AFTER `bio`');
-    } catch (e) { /* ignore */ }
+    await ensureColumn('site_settings', 'horario_funcionamento', 'VARCHAR(255) DEFAULT NULL');
+
+    await ensureLongText('produtos', 'imagem', false);
+    await ensureLongText('blog_posts', 'imagem', false);
+    await ensureLongText('usuarios', 'avatar', true);
+    await ensureLongText('usuarios', 'capa', true);
 
     try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `instagram` VARCHAR(150) DEFAULT NULL AFTER `especialidade`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` ADD COLUMN `linkedin` VARCHAR(150) DEFAULT NULL AFTER `instagram`');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `pedido_id` VARCHAR(50) DEFAULT NULL AFTER `id`');
-    } catch (e) { /* Coluna pedido_id já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_id` INT DEFAULT NULL AFTER `cliente_email`');
-    } catch (e) { /* Coluna produto_id já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_nome` VARCHAR(255) DEFAULT NULL AFTER `produto_id`');
-    } catch (e) { /* Coluna produto_nome já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `produto_titulo` VARCHAR(255) DEFAULT NULL AFTER `produto_nome`');
-    } catch (e) { /* Coluna produto_titulo já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `metodo_pagamento` VARCHAR(50) DEFAULT \'PIX\' AFTER `status`');
-    } catch (e) { /* Coluna metodo_pagamento já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` ADD COLUMN `data_venda` TIMESTAMP DEFAULT CURRENT_TIMESTAMP AFTER `metodo_pagamento`');
-    } catch (e) { /* Coluna data_venda já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `vendas` MODIFY COLUMN `status` VARCHAR(50) DEFAULT \'Pendente\'');
-    } catch (e) { /* Alteração de status já efetuada ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `mensagens` CHANGE COLUMN `respondida` `lida` TINYINT(1) DEFAULT 0');
-    } catch (e) { /* Renomeação já foi feita ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`');
-    } catch (e) { /* Coluna lida já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `site_settings` ADD COLUMN `horario_funcionamento` VARCHAR(255) DEFAULT \'Segunda a Sexta: 08:00 às 18:00\' AFTER `facebook`');
-    } catch (e) { /* Coluna horario_funcionamento já existe ou ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `produtos` MODIFY COLUMN `imagem` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `blog_posts` MODIFY COLUMN `imagem` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `avatar` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `capa` LONGTEXT');
-    } catch (e) { /* ignore */ }
-
-    try {
-      await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL');
+      const [passCol]: any = await db.execute("SHOW COLUMNS FROM `usuarios` LIKE 'senha_hash'");
+      const match = String(passCol?.[0]?.Type || '').match(/varchar\((\d+)\)/i);
+      if (match && Number(match[1]) < 255) {
+        await db.execute('ALTER TABLE `usuarios` MODIFY COLUMN `senha_hash` VARCHAR(255) NOT NULL');
+      }
     } catch (e) { /* ignore */ }
 
     // Seed default admin from environment variables (only when table is empty)
