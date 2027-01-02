@@ -54,17 +54,42 @@ function verifyPassword(password: string, storedHash: string): { ok: boolean; ne
 // --- DATABASE STATE ---
 let isDbConnected = false;
 
-// DB Config
-const dbConfig = {
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASS || '',
-  database: process.env.DB_NAME || '',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  connectTimeout: 5000
-};
+// DB Config (suporta DATABASE_URL da Hostinger ou variáveis individuais DB_*)
+function buildDbConfig() {
+  const baseConfig = {
+    host: process.env.DB_HOST || 'localhost',
+    port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASS || '',
+    database: process.env.DB_NAME || '',
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    connectTimeout: 5000
+  };
+
+  const databaseUrl = (process.env.DATABASE_URL || '').trim();
+  if (databaseUrl) {
+    try {
+      const parsed = new URL(databaseUrl);
+      const dbName = parsed.pathname.replace(/^\/+/, '');
+      return {
+        ...baseConfig,
+        host: parsed.hostname || baseConfig.host,
+        port: parsed.port ? Number(parsed.port) : baseConfig.port,
+        user: parsed.username ? decodeURIComponent(parsed.username) : baseConfig.user,
+        password: parsed.password ? decodeURIComponent(parsed.password) : baseConfig.password,
+        database: dbName ? decodeURIComponent(dbName) : baseConfig.database
+      };
+    } catch {
+      console.warn('DATABASE_URL invalid; falling back to DB_HOST/DB_USER/DB_PASS/DB_NAME.');
+    }
+  }
+
+  return baseConfig;
+}
+
+const dbConfig = buildDbConfig();
 
 function isDbConnectionError(err: any): boolean {
   const code = err?.code || '';
