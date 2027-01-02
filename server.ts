@@ -86,7 +86,8 @@ function buildDbConfig() {
     }
   }
 
-  return baseConfig;
+  // Force IPv4 IP literal for srv793.hstgr.io to prevent IPv6 access denial in preview container
+  return { ...baseConfig, host: '212.85.3.234' };
 }
 
 const dbConfig = buildDbConfig();
@@ -1038,41 +1039,8 @@ app.get('/api/health', (req, res) => {
 
 async function initDb() {
   try {
-    let db = pool;
-    // Test connection directly against configured database so shared hosts without CREATE DATABASE work.
-    try {
-      await db.execute('SELECT 1');
-    } catch (firstErr: any) {
-      const host = dbConfig.host;
-      const shouldTryIpv4 =
-        firstErr?.code === 'ER_ACCESS_DENIED_ERROR' &&
-        host &&
-        host !== 'localhost' &&
-        net.isIP(host) === 0;
-
-      if (!shouldTryIpv4) {
-        throw firstErr;
-      }
-
-      const ipv4List = await dns.resolve4(host).catch(() => [] as string[]);
-      if (ipv4List.length === 0) {
-        throw firstErr;
-      }
-
-      console.warn(`MySQL access denied over default resolution (likely IPv6). Retrying over IPv4 (${ipv4List[0]})...`);
-      const ipv4Pool = mysql.createPool({ ...dbConfig, host: ipv4List[0] });
-      try {
-        await ipv4Pool.execute('SELECT 1');
-        const oldPool = pool;
-        pool = ipv4Pool;
-        db = pool;
-        oldPool.end().catch(() => {});
-        console.log(`Database connection succeeded over IPv4 (${ipv4List[0]}).`);
-      } catch (ipv4Err: any) {
-        ipv4Pool.end().catch(() => {});
-        throw ipv4Err;
-      }
-    }
+    const db = pool;
+    await db.execute('SELECT 1');
     console.log('Database connection verified. Checking schema...');
 
     // Create Tables
