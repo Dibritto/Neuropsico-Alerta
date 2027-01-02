@@ -999,138 +999,94 @@ if ($route === '/api/reviews' && $method === 'POST') {
 // ROTAS DE PRODUTOS DA LOJA (Comercial / E-Com)
 // -------------------------------------------------------------------------
 if ($route === '/api/products' && $method === 'GET') {
-    if ($pdo !== null) {
-        $stmt = $pdo->query("SELECT * FROM produtos ORDER BY id ASC");
-        sendResponse(200, $stmt->fetchAll());
-    } else {
-        sendResponse(200, loadProductsFromJson());
-    }
+    checkDbConnection();
+    $stmt = $pdo->query("SELECT * FROM produtos ORDER BY id DESC");
+    sendResponse(200, $stmt->fetchAll());
 }
 
 if ($route === '/api/products' && $method === 'POST') {
     validateAuth($jwt_secret);
-    
+    checkDbConnection();
+
     $input = json_decode(file_get_contents('php://input'), true);
     $title = isset($input['titulo']) ? trim($input['titulo']) : '';
     $slug = isset($input['slug']) ? trim($input['slug']) : '';
     $category = isset($input['categoria']) ? trim($input['categoria']) : '';
-    $price = isset($input['preco']) ? trim($input['preco']) : 'Grátis';
-    $type = isset($input['tipo']) ? trim($input['tipo']) : 'E-book';
+    $price = isset($input['preco']) ? trim($input['preco']) : '';
+    $type = (isset($input['tipo']) && $input['tipo'] === 'Jogo') ? 'Jogo' : 'E-book';
     $description = isset($input['descricao']) ? trim($input['descricao']) : '';
     $image = isset($input['imagem']) ? trim($input['imagem']) : '';
-    $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : 'Dra. Marina Silva';
-    $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : 'Neuropsicopedagoga';
-    $badges = isset($input['tags']) ? trim($input['tags']) : '';
-    
-    // Tratamos benefits para que se for array/object vire JSON literal na gravação PDO e mantenha-se estruturado
+    $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : '';
+    $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : '';
+    $badges = isset($input['tags']) ? (is_array($input['tags']) ? implode(',', $input['tags']) : trim((string)$input['tags'])) : '';
     $benefits = isset($input['beneficios']) ? (is_string($input['beneficios']) ? $input['beneficios'] : json_encode($input['beneficios'])) : '[]';
-    
+
     if (empty($title) || empty($slug) || empty($description)) {
-        sendResponse(400, ["error" => "Parâmetros de produto insuficientes para criar registro."]);
+        sendResponse(400, ["error" => "Título, slug e descrição do produto são obrigatórios."]);
     }
-    
-    if ($pdo !== null) {
+
+    try {
         $stmt = $pdo->prepare("INSERT INTO produtos (titulo, slug, categoria, preco, tipo, descricao, imagem, autor_nome, autor_cargo, tags, beneficios) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$title, $slug, $category, $price, $type, $description, $image, $author_name, $author_role, $badges, $benefits]);
         sendResponse(201, ["success" => true, "id" => $pdo->lastInsertId(), "msg" => "Produto adicionado com sucesso!"]);
-    } else {
-        $products = loadProductsFromJson();
-        $next_id = count($products) > 0 ? max(array_column($products, 'id')) + 1 : 1;
-        $new_prod = [
-            'id' => $next_id,
-            'titulo' => $title,
-            'slug' => $slug,
-            'categoria' => $category,
-            'preco' => $price,
-            'tipo' => $type,
-            'descricao' => $description,
-            'imagem' => $image,
-            'autor_nome' => $author_name,
-            'autor_cargo' => $author_role,
-            'tags' => $badges,
-            'beneficios' => $benefits
-        ];
-        $products[] = $new_prod;
-        saveProductsToJson($products);
-        sendResponse(201, ["success" => true, "id" => $next_id, "msg" => "Produto adicionado com sucesso (modo offline)!"]);
+    } catch (PDOException $e) {
+        if ($e->getCode() === '23000') {
+            sendResponse(409, ["error" => "Já existe um produto cadastrado com este slug/título."]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao criar produto."]);
     }
 }
 
 // Rotas dinâmicas individuais para produtos
 if (preg_match('#^/api/products/(\d+)$#', $route, $matches)) {
     $product_id = intval($matches[1]);
-    
+
     if ($method === 'PUT') {
         validateAuth($jwt_secret);
+        checkDbConnection();
         $input = json_decode(file_get_contents('php://input'), true);
         $title = isset($input['titulo']) ? trim($input['titulo']) : '';
         $slug = isset($input['slug']) ? trim($input['slug']) : '';
         $category = isset($input['categoria']) ? trim($input['categoria']) : '';
-        $price = isset($input['preco']) ? trim($input['preco']) : 'Grátis';
-        $type = isset($input['tipo']) ? trim($input['tipo']) : 'E-book';
+        $price = isset($input['preco']) ? trim($input['preco']) : '';
+        $type = (isset($input['tipo']) && $input['tipo'] === 'Jogo') ? 'Jogo' : 'E-book';
         $description = isset($input['descricao']) ? trim($input['descricao']) : '';
         $image = isset($input['imagem']) ? trim($input['imagem']) : '';
-        $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : 'Dra. Marina Silva';
-        $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : 'Neuropsicopedagoga';
-        $badges = isset($input['tags']) ? trim($input['tags']) : '';
-        
-        // Tratamos benefits para que se for array/object vire JSON literal na gravação PDO e mantenha-se estruturado
+        $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : '';
+        $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : '';
+        $badges = isset($input['tags']) ? (is_array($input['tags']) ? implode(',', $input['tags']) : trim((string)$input['tags'])) : '';
         $benefits = isset($input['beneficios']) ? (is_string($input['beneficios']) ? $input['beneficios'] : json_encode($input['beneficios'])) : '[]';
-        
+
         if (empty($title) || empty($slug) || empty($description)) {
-            sendResponse(400, ["error" => "Parâmetros de produto insuficientes para atualizar."]);
+            sendResponse(400, ["error" => "Título, slug e descrição do produto são obrigatórios."]);
         }
-        
-        if ($pdo !== null) {
+
+        try {
+            $check = $pdo->prepare("SELECT id FROM produtos WHERE id = ? LIMIT 1");
+            $check->execute([$product_id]);
+            if (!$check->fetch()) {
+                sendResponse(404, ["error" => "Produto não encontrado no banco de dados."]);
+            }
             $stmt = $pdo->prepare("UPDATE produtos SET titulo = ?, slug = ?, categoria = ?, preco = ?, tipo = ?, descricao = ?, imagem = ?, autor_nome = ?, autor_cargo = ?, tags = ?, beneficios = ? WHERE id = ?");
             $stmt->execute([$title, $slug, $category, $price, $type, $description, $image, $author_name, $author_role, $badges, $benefits, $product_id]);
             sendResponse(200, ["success" => true, "msg" => "Produto atualizado com sucesso!"]);
-        } else {
-            $products = loadProductsFromJson();
-            $updated = false;
-            foreach ($products as &$p) {
-                if (intval($p['id']) === $product_id) {
-                    $p['titulo'] = $title;
-                    $p['slug'] = $slug;
-                    $p['categoria'] = $category;
-                    $p['preco'] = $price;
-                    $p['tipo'] = $type;
-                    $p['descricao'] = $description;
-                    $p['imagem'] = $image;
-                    $p['autor_nome'] = $author_name;
-                    $p['autor_cargo'] = $author_role;
-                    $p['tags'] = $badges;
-                    $p['beneficios'] = $benefits;
-                    $updated = true;
-                    break;
-                }
+        } catch (PDOException $e) {
+            if ($e->getCode() === '23000') {
+                sendResponse(409, ["error" => "Já existe outro produto usando este slug."]);
             }
-            if ($updated) {
-                saveProductsToJson($products);
-                sendResponse(200, ["success" => true, "msg" => "Produto atualizado com sucesso (modo offline)!"]);
-            } else {
-                sendResponse(404, ["error" => "Produto não localizado no arquivo local offline."]);
-            }
+            sendResponse(500, ["error" => "Erro de banco de dados ao atualizar produto."]);
         }
     }
-    
+
     if ($method === 'DELETE') {
         validateAuth($jwt_secret);
-        if ($pdo !== null) {
-            $stmt = $pdo->prepare("DELETE FROM produtos WHERE id = ?");
-            $stmt->execute([$product_id]);
-            sendResponse(200, ["success" => true, "msg" => "Produto removido com sucesso de seu catálogo!"]);
-        } else {
-            $products = loadProductsFromJson();
-            $filtered = [];
-            foreach ($products as $p) {
-                if (intval($p['id']) !== $product_id) {
-                    $filtered[] = $p;
-                }
-            }
-            saveProductsToJson($filtered);
-            sendResponse(200, ["success" => true, "msg" => "Produto removido com sucesso (modo offline)!"]);
+        checkDbConnection();
+        $stmt = $pdo->prepare("DELETE FROM produtos WHERE id = ?");
+        $stmt->execute([$product_id]);
+        if ($stmt->rowCount() === 0) {
+            sendResponse(404, ["error" => "Produto não encontrado no banco de dados."]);
         }
+        sendResponse(200, ["success" => true, "msg" => "Produto removido com sucesso do catálogo!"]);
     }
 }
 
@@ -1138,17 +1094,15 @@ if (preg_match('#^/api/products/(\d+)$#', $route, $matches)) {
 // ROTAS DO BLOG (Notícias / Posts)
 // -------------------------------------------------------------------------
 if ($route === '/api/blog' && $method === 'GET') {
-    if ($pdo !== null) {
-        $stmt = $pdo->query("SELECT * FROM blog_posts ORDER BY criado_em DESC");
-        sendResponse(200, $stmt->fetchAll());
-    } else {
-        sendResponse(200, loadBlogFromJson());
-    }
+    checkDbConnection();
+    $stmt = $pdo->query("SELECT * FROM blog_posts ORDER BY id DESC");
+    sendResponse(200, $stmt->fetchAll());
 }
 
 if ($route === '/api/blog' && $method === 'POST') {
     validateAuth($jwt_secret);
-    
+    checkDbConnection();
+
     $input = json_decode(file_get_contents('php://input'), true);
     $title = isset($input['titulo']) ? trim($input['titulo']) : '';
     $slug = isset($input['slug']) ? trim($input['slug']) : '';
@@ -1157,110 +1111,75 @@ if ($route === '/api/blog' && $method === 'POST') {
     $image = isset($input['imagem']) ? trim($input['imagem']) : '';
     $summary = isset($input['resumo']) ? trim($input['resumo']) : '';
     $conteudo = isset($input['conteudo']) ? trim($input['conteudo']) : '';
-    $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : 'Dra. Marina Silva';
-    $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : 'Neuropsicopedagoga';
-    
+    $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : '';
+    $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : '';
+    $date = (!empty($input['data_publicacao'])) ? trim($input['data_publicacao']) : date('d M Y');
+
     if (empty($title) || empty($slug) || empty($summary)) {
-        sendResponse(400, ["error" => "Parâmetros do post incompleto."]);
+        sendResponse(400, ["error" => "Título, slug e resumo do artigo são obrigatórios."]);
     }
-    
-    $date = date('d M Y'); // Ex: '28 Mai 2026'
-    
-    if ($pdo !== null) {
+
+    try {
         $stmt = $pdo->prepare("INSERT INTO blog_posts (titulo, slug, categoria, data_publicacao, tempo_leitura, imagem, resumo, autor_nome, autor_cargo, conteudo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$title, $slug, $category, $date, $readTime, $image, $summary, $author_name, $author_role, $conteudo]);
         sendResponse(201, ["success" => true, "id" => $pdo->lastInsertId(), "msg" => "Post publicado com sucesso no Blog!"]);
-    } else {
-        $blogs = loadBlogFromJson();
-        $next_id = count($blogs) > 0 ? max(array_column($blogs, 'id')) + 1 : 1;
-        $new_post = [
-            'id' => $next_id,
-            'titulo' => $title,
-            'slug' => $slug,
-            'categoria' => $category,
-            'data_publicacao' => $date,
-            'tempo_leitura' => $readTime,
-            'imagem' => $image,
-            'resumo' => $summary,
-            'autor_nome' => $author_name,
-            'autor_cargo' => $author_role,
-            'conteudo' => $conteudo
-        ];
-        $blogs[] = $new_post;
-        saveBlogToJson($blogs);
-        sendResponse(201, ["success" => true, "id" => $next_id, "msg" => "Post publicado com sucesso (modo offline)!"]);
+    } catch (PDOException $e) {
+        if ($e->getCode() === '23000') {
+            sendResponse(409, ["error" => "Já existe um artigo cadastrado com este slug/título."]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao criar artigo."]);
     }
 }
 
 // Rotas dinâmicas individuais para blog_posts
 if (preg_match('#^/api/blog/(\d+)$#', $route, $matches)) {
     $post_id = intval($matches[1]);
-    
+
     if ($method === 'PUT') {
         validateAuth($jwt_secret);
+        checkDbConnection();
         $input = json_decode(file_get_contents('php://input'), true);
         $title = isset($input['titulo']) ? trim($input['titulo']) : '';
         $slug = isset($input['slug']) ? trim($input['slug']) : '';
         $category = isset($input['categoria']) ? trim($input['categoria']) : '';
+        $date = isset($input['data_publicacao']) ? trim($input['data_publicacao']) : '';
         $readTime = isset($input['tempo_leitura']) ? trim($input['tempo_leitura']) : '5 min';
         $image = isset($input['imagem']) ? trim($input['imagem']) : '';
         $summary = isset($input['resumo']) ? trim($input['resumo']) : '';
         $conteudo = isset($input['conteudo']) ? trim($input['conteudo']) : '';
-        $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : 'Dra. Marina Silva';
-        $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : 'Neuropsicopedagoga';
-        
+        $author_name = isset($input['autor_nome']) ? trim($input['autor_nome']) : '';
+        $author_role = isset($input['autor_cargo']) ? trim($input['autor_cargo']) : '';
+
         if (empty($title) || empty($slug) || empty($summary)) {
-            sendResponse(400, ["error" => "Parâmetros do post incompletos para atualizar."]);
+            sendResponse(400, ["error" => "Título, slug e resumo do artigo são obrigatórios."]);
         }
-        
-        if ($pdo !== null) {
-            $stmt = $pdo->prepare("UPDATE blog_posts SET titulo = ?, slug = ?, categoria = ?, tempo_leitura = ?, imagem = ?, resumo = ?, autor_nome = ?, autor_cargo = ?, conteudo = ? WHERE id = ?");
-            $stmt->execute([$title, $slug, $category, $readTime, $image, $summary, $author_name, $author_role, $conteudo, $post_id]);
+
+        try {
+            $check = $pdo->prepare("SELECT id FROM blog_posts WHERE id = ? LIMIT 1");
+            $check->execute([$post_id]);
+            if (!$check->fetch()) {
+                sendResponse(404, ["error" => "Artigo não encontrado no banco de dados."]);
+            }
+            $stmt = $pdo->prepare("UPDATE blog_posts SET titulo = ?, slug = ?, categoria = ?, data_publicacao = ?, tempo_leitura = ?, imagem = ?, resumo = ?, autor_nome = ?, autor_cargo = ?, conteudo = ? WHERE id = ?");
+            $stmt->execute([$title, $slug, $category, $date, $readTime, $image, $summary, $author_name, $author_role, $conteudo, $post_id]);
             sendResponse(200, ["success" => true, "msg" => "Artigo atualizado com sucesso no Blog!"]);
-        } else {
-            $blogs = loadBlogFromJson();
-            $updated = false;
-            foreach ($blogs as &$post) {
-                if (intval($post['id']) === $post_id) {
-                    $post['titulo'] = $title;
-                    $post['slug'] = $slug;
-                    $post['categoria'] = $category;
-                    $post['tempo_leitura'] = $readTime;
-                    $post['imagem'] = $image;
-                    $post['resumo'] = $summary;
-                    $post['conteudo'] = $conteudo;
-                    $post['autor_nome'] = $author_name;
-                    $post['autor_cargo'] = $author_role;
-                    $updated = true;
-                    break;
-                }
+        } catch (PDOException $e) {
+            if ($e->getCode() === '23000') {
+                sendResponse(409, ["error" => "Já existe outro artigo usando este slug."]);
             }
-            if ($updated) {
-                saveBlogToJson($blogs);
-                sendResponse(200, ["success" => true, "msg" => "Artigo atualizado com sucesso (modo offline)!"]);
-            } else {
-                sendResponse(404, ["error" => "Artigo não localizado no arquivo local offline."]);
-            }
+            sendResponse(500, ["error" => "Erro de banco de dados ao atualizar artigo."]);
         }
     }
-    
+
     if ($method === 'DELETE') {
         validateAuth($jwt_secret);
-        if ($pdo !== null) {
-            $stmt = $pdo->prepare("DELETE FROM blog_posts WHERE id = ?");
-            $stmt->execute([$post_id]);
-            sendResponse(200, ["success" => true, "msg" => "Artigo removido com sucesso de seu blog!"]);
-        } else {
-            $blogs = loadBlogFromJson();
-            $filtered = [];
-            foreach ($blogs as $post) {
-                if (intval($post['id']) !== $post_id) {
-                    $filtered[] = $post;
-                }
-            }
-            saveBlogToJson($filtered);
-            sendResponse(200, ["success" => true, "msg" => "Artigo removido com sucesso (modo offline)!"]);
+        checkDbConnection();
+        $stmt = $pdo->prepare("DELETE FROM blog_posts WHERE id = ?");
+        $stmt->execute([$post_id]);
+        if ($stmt->rowCount() === 0) {
+            sendResponse(404, ["error" => "Artigo não encontrado no banco de dados."]);
         }
+        sendResponse(200, ["success" => true, "msg" => "Artigo removido com sucesso do blog!"]);
     }
 }
 
@@ -1496,23 +1415,60 @@ if ($route === '/api/site-settings' && $method === 'GET') {
 // -------------------------------------------------------------------------
 // GESTÃO DE CONFIGURAÇÕES DO SITE E PERFIL DO USUÁRIO
 // -------------------------------------------------------------------------
+if ($route === '/api/admin/schema' && $method === 'GET') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    $tableRows = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
+    $tables = [];
+    foreach ($tableRows as $tblName) {
+        if (!preg_match('/^[a-zA-Z0-9_]+$/', $tblName)) continue;
+        $cols = $pdo->query("SHOW COLUMNS FROM `{$tblName}`")->fetchAll();
+        $mappedCols = [];
+        foreach ($cols as $c) {
+            $mappedCols[] = [
+                'name' => $c['Field'],
+                'type' => $c['Type'],
+                'nullable' => ($c['Null'] === 'YES'),
+                'key' => $c['Key'] ?? '',
+                'defaultValue' => $c['Default'] ?? null,
+                'extra' => $c['Extra'] ?? ''
+            ];
+        }
+        $tables[] = [
+            'name' => $tblName,
+            'columns' => $mappedCols
+        ];
+    }
+    sendResponse(200, ["success" => true, "tables" => $tables]);
+}
+
 if ($route === '/api/admin/site-settings' && $method === 'GET') {
     $user_data = validateAuth($jwt_secret);
+    checkDbConnection();
     $stmt = $pdo->query("SELECT * FROM site_settings WHERE id = 1 LIMIT 1");
-    sendResponse(200, $stmt->fetch());
+    $row = $stmt->fetch();
+    if (!$row) {
+        sendResponse(404, ["error" => "Configurações do site não encontradas."]);
+    }
+    sendResponse(200, $row);
 }
 
 if ($route === '/api/admin/site-settings' && $method === 'POST') {
     $user_data = validateAuth($jwt_secret);
+    checkDbConnection();
     $input = json_decode(file_get_contents('php://input'), true);
-    
-    $stmt = $pdo->prepare("UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, telefone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ? WHERE id = 1");
+    if (!is_array($input)) {
+        sendResponse(400, ["error" => "Dados inválidos."]);
+    }
+
+    $stmt = $pdo->prepare("UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, telefone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ?, horario_funcionamento = ? WHERE id = 1");
     $stmt->execute([
-        $input['titulo_site'] ?? '', $input['nome_clinica'] ?? '', $input['nome_responsavel'] ?? '', 
-        $input['telefone'] ?? '', $input['whatsapp'] ?? '', $input['email'] ?? '', 
-        $input['endereco'] ?? '', $input['instagram'] ?? '', $input['facebook'] ?? ''
+        $input['titulo_site'] ?? '', $input['nome_clinica'] ?? '', $input['nome_responsavel'] ?? '',
+        $input['telefone'] ?? '', $input['whatsapp'] ?? '', $input['email'] ?? '',
+        $input['endereco'] ?? '', $input['instagram'] ?? '', $input['facebook'] ?? '',
+        $input['horario_funcionamento'] ?? 'Segunda a Sexta: 08:00 às 18:00'
     ]);
-    
+
     sendResponse(200, ["success" => true, "msg" => "Configurações do site atualizadas com sucesso!"]);
 }
 

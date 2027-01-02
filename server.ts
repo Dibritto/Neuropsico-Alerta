@@ -539,40 +539,72 @@ app.get('/api/products', async (req, res) => {
 });
 
 app.post('/api/products', validateAuth, async (req, res) => {
-  const p = req.body;
-  const benefits = typeof p.beneficios === 'string' ? p.beneficios : JSON.stringify(p.beneficios);
-  const autor_nome = p.autor_nome || 'Dra. Marina Silva';
-  const autor_cargo = p.autor_cargo || 'Neuropsicopedagoga';
-  const badges = p.tags || '';
-  
+  const p = req.body || {};
+  const titulo = String(p.titulo || '').trim();
+  const slug = String(p.slug || '').trim();
+  const descricao = String(p.descricao || '').trim();
+  if (!titulo || !slug || !descricao) {
+    return res.status(400).json({ error: 'Título, slug e descrição do produto são obrigatórios.' });
+  }
+  const benefits = typeof p.beneficios === 'string' ? p.beneficios : JSON.stringify(Array.isArray(p.beneficios) ? p.beneficios : []);
+  const autor_nome = String(p.autor_nome || '').trim();
+  const autor_cargo = String(p.autor_cargo || '').trim();
+  const badges = typeof p.tags === 'string' ? p.tags.trim() : (Array.isArray(p.tags) ? p.tags.join(',') : '');
+  const tipo = p.tipo === 'Jogo' ? 'Jogo' : 'E-book';
+
   try {
     const db = await getDb();
     const [result]: any = await db.execute(
       'INSERT INTO produtos (titulo, slug, categoria, preco, tipo, descricao, imagem, autor_nome, autor_cargo, tags, beneficios) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [p.titulo, p.slug, p.categoria, p.preco, p.tipo, p.descricao, p.imagem, autor_nome, autor_cargo, badges, benefits]
+      [titulo, slug, String(p.categoria || '').trim(), String(p.preco || '').trim(), tipo, descricao, String(p.imagem || '').trim(), autor_nome, autor_cargo, badges, benefits]
     );
     return res.status(201).json({ success: true, id: result.insertId, msg: 'Produto criado com sucesso!' });
   } catch (err: any) {
-    console.error("SQL product insert failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao criar produto.', details: err.message });
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Já existe um produto cadastrado com este slug/título.' });
+    }
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL product insert failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao criar produto.' });
   }
 });
 
 app.put('/api/products/:id', validateAuth, async (req, res) => {
   const { id } = req.params;
-  const p = req.body;
-  const benefits = typeof p.beneficios === 'string' ? p.beneficios : JSON.stringify(p.beneficios);
+  const p = req.body || {};
+  const titulo = String(p.titulo || '').trim();
+  const slug = String(p.slug || '').trim();
+  const descricao = String(p.descricao || '').trim();
+  if (!titulo || !slug || !descricao) {
+    return res.status(400).json({ error: 'Título, slug e descrição do produto são obrigatórios.' });
+  }
+  const benefits = typeof p.beneficios === 'string' ? p.beneficios : JSON.stringify(Array.isArray(p.beneficios) ? p.beneficios : []);
+  const badges = typeof p.tags === 'string' ? p.tags.trim() : (Array.isArray(p.tags) ? p.tags.join(',') : '');
+  const tipo = p.tipo === 'Jogo' ? 'Jogo' : 'E-book';
 
   try {
     const db = await getDb();
-    await db.execute(
+    const [result]: any = await db.execute(
       'UPDATE produtos SET titulo = ?, slug = ?, categoria = ?, preco = ?, tipo = ?, descricao = ?, imagem = ?, autor_nome = ?, autor_cargo = ?, tags = ?, beneficios = ? WHERE id = ?',
-      [p.titulo, p.slug, p.categoria, p.preco, p.tipo, p.descricao, p.imagem, p.autor_nome, p.autor_cargo, p.tags, benefits, id]
+      [titulo, slug, String(p.categoria || '').trim(), String(p.preco || '').trim(), tipo, descricao, String(p.imagem || '').trim(), String(p.autor_nome || '').trim(), String(p.autor_cargo || '').trim(), badges, benefits, id]
     );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Produto não encontrado no banco de dados.' });
+    }
     return res.json({ success: true, msg: 'Produto atualizado com sucesso!' });
   } catch (err: any) {
-    console.error("SQL product edit failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao atualizar o produto.', details: err.message });
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Já existe outro produto usando este slug.' });
+    }
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL product edit failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao atualizar o produto.' });
   }
 });
 
@@ -581,11 +613,18 @@ app.delete('/api/products/:id', validateAuth, async (req, res) => {
 
   try {
     const db = await getDb();
-    await db.execute('DELETE FROM produtos WHERE id = ?', [id]);
+    const [result]: any = await db.execute('DELETE FROM produtos WHERE id = ?', [id]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Produto não encontrado no banco de dados.' });
+    }
     return res.json({ success: true, msg: 'Produto excluído com sucesso!' });
   } catch (err: any) {
-    console.error("SQL product delete failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao excluir o produto.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL product delete failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao excluir o produto.' });
   }
 });
 
@@ -611,36 +650,65 @@ app.get('/api/blog', async (req, res) => {
 });
 
 app.post('/api/blog', validateAuth, async (req, res) => {
-  const p = req.body;
+  const p = req.body || {};
+  const titulo = String(p.titulo || '').trim();
+  const slug = String(p.slug || '').trim();
+  const resumo = String(p.resumo || '').trim();
+  if (!titulo || !slug || !resumo) {
+    return res.status(400).json({ error: 'Título, slug e resumo do artigo são obrigatórios.' });
+  }
   const today = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
 
   try {
     const db = await getDb();
     const [result]: any = await db.execute(
       'INSERT INTO blog_posts (titulo, slug, categoria, data_publicacao, tempo_leitura, imagem, resumo, autor_nome, autor_cargo, conteudo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [p.titulo, p.slug, p.categoria, p.data_publicacao || today, p.tempo_leitura || '5 min', p.imagem, p.resumo, p.autor_nome || 'Dra. Marina Silva', p.autor_cargo || 'Neuropsicopedagoga', p.conteudo]
+      [titulo, slug, String(p.categoria || '').trim(), String(p.data_publicacao || today).trim(), String(p.tempo_leitura || '5 min').trim(), String(p.imagem || '').trim(), resumo, String(p.autor_nome || '').trim(), String(p.autor_cargo || '').trim(), String(p.conteudo || '')]
     );
     return res.status(201).json({ success: true, id: result.insertId, msg: 'Post criado com sucesso!' });
   } catch (err: any) {
-    console.error("SQL blog post creation failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao criar post.', details: err.message });
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Já existe um artigo cadastrado com este slug/título.' });
+    }
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL blog post creation failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao criar post.' });
   }
 });
 
 app.put('/api/blog/:id', validateAuth, async (req, res) => {
   const { id } = req.params;
-  const p = req.body;
+  const p = req.body || {};
+  const titulo = String(p.titulo || '').trim();
+  const slug = String(p.slug || '').trim();
+  const resumo = String(p.resumo || '').trim();
+  if (!titulo || !slug || !resumo) {
+    return res.status(400).json({ error: 'Título, slug e resumo do artigo são obrigatórios.' });
+  }
 
   try {
     const db = await getDb();
-    await db.execute(
+    const [result]: any = await db.execute(
       'UPDATE blog_posts SET titulo = ?, slug = ?, categoria = ?, data_publicacao = ?, tempo_leitura = ?, imagem = ?, resumo = ?, autor_nome = ?, autor_cargo = ?, conteudo = ? WHERE id = ?',
-      [p.titulo, p.slug, p.categoria, p.data_publicacao, p.tempo_leitura, p.imagem, p.resumo, p.autor_nome, p.autor_cargo, p.conteudo, id]
+      [titulo, slug, String(p.categoria || '').trim(), String(p.data_publicacao || '').trim(), String(p.tempo_leitura || '5 min').trim(), String(p.imagem || '').trim(), resumo, String(p.autor_nome || '').trim(), String(p.autor_cargo || '').trim(), String(p.conteudo || ''), id]
     );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Artigo não encontrado no banco de dados.' });
+    }
     return res.json({ success: true, msg: 'Post atualizado com sucesso!' });
   } catch (err: any) {
-    console.error("SQL blog update failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao atualizar post.', details: err.message });
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: 'Já existe outro artigo usando este slug.' });
+    }
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL blog update failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao atualizar post.' });
   }
 });
 
@@ -649,11 +717,18 @@ app.delete('/api/blog/:id', validateAuth, async (req, res) => {
 
   try {
     const db = await getDb();
-    await db.execute('DELETE FROM blog_posts WHERE id = ?', [id]);
+    const [result]: any = await db.execute('DELETE FROM blog_posts WHERE id = ?', [id]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Artigo não encontrado no banco de dados.' });
+    }
     return res.json({ success: true, msg: 'Post excluído com sucesso!' });
   } catch (err: any) {
-    console.error("SQL blog delete failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao excluir post.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL blog delete failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao excluir post.' });
   }
 });
 
@@ -794,6 +869,38 @@ app.get('/api/db-test', validateAuth, async (req, res) => {
       msg: "Falha na conexão com o banco de dados.",
       code: err.code || null
     });
+  }
+});
+
+app.get('/api/admin/schema', validateAuth, async (req, res) => {
+  try {
+    const db = await getDb();
+    const [tableRows]: any = await db.query('SHOW TABLES');
+    const tables: { name: string; columns: any[] }[] = [];
+    for (const row of tableRows) {
+      const tblName = String(Object.values(row)[0] || '');
+      if (!/^[a-zA-Z0-9_]+$/.test(tblName)) continue;
+      const [cols]: any = await db.query(`SHOW COLUMNS FROM \`${tblName}\``);
+      tables.push({
+        name: tblName,
+        columns: (cols || []).map((c: any) => ({
+          name: c.Field,
+          type: c.Type,
+          nullable: c.Null === 'YES',
+          key: c.Key || '',
+          defaultValue: c.Default,
+          extra: c.Extra || ''
+        }))
+      });
+    }
+    return res.json({ success: true, tables });
+  } catch (err: any) {
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL schema fetch failed:", err.message);
+    return res.status(500).json({ error: 'Erro ao consultar estrutura do banco de dados.' });
   }
 });
 
