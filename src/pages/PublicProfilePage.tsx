@@ -33,10 +33,17 @@ export default function PublicProfilePage() {
   }
 
   if (!profile || profile.error) {
+    const isUnavailable = Boolean(profile?.unavailable);
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center font-sans text-slate-800 p-6">
-        <h1 className="text-3xl font-bold mb-4">Perfil não encontrado</h1>
-        <p className="text-slate-600 mb-8 text-center max-w-md">O profissional que você está procurando não existe ou o endereço está incorreto.</p>
+        <h1 className="text-3xl font-bold mb-4">
+          {isUnavailable ? 'Perfil temporariamente indisponível' : 'Perfil não encontrado'}
+        </h1>
+        <p className="text-slate-600 mb-8 text-center max-w-md">
+          {isUnavailable
+            ? 'Não foi possível conectar ao banco de dados no momento. Tente novamente em instantes.'
+            : 'O profissional que você está procurando não existe ou o endereço está incorreto.'}
+        </p>
         <Link to="/" className="inline-flex items-center gap-2 bg-slate-900 text-white px-6 py-3 rounded-full hover:bg-cyan-600 transition-colors">
           <ArrowLeft className="w-5 h-5" />
           Voltar para Início

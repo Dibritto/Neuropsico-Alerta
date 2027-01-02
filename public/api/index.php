@@ -8,9 +8,18 @@
  */
 
 // -------------------------------------------------------------------------
-// 1. Cabeçalhos de Segurança, Controle de Acesso e CORS
+// 1. Cabeçalhos de Segurança, Controle de Acesso e CORS Restrito
 // -------------------------------------------------------------------------
-header("Access-Control-Allow-Origin: *");
+$reqOrigin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
+$hostHeader = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
+if ($reqOrigin !== '' && $hostHeader !== '') {
+    $parsedOriginHost = parse_url($reqOrigin, PHP_URL_HOST);
+    $expectedHost = explode(':', $hostHeader)[0];
+    if ($parsedOriginHost && strcasecmp($parsedOriginHost, $expectedHost) === 0) {
+        header("Access-Control-Allow-Origin: " . $reqOrigin);
+        header("Vary: Origin");
+    }
+}
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-User-Ip");
 header("Content-Type: application/json; charset=UTF-8");
@@ -65,10 +74,28 @@ function getEnvVar($key, $default = '') {
 
 // Credenciais via ambiente (Hostinger hPanel ou arquivo .env)
 $db_host = getEnvVar('DB_HOST', 'localhost');
-$db_name = getEnvVar('DB_NAME', 'u539840995_neuro');
-$db_user = getEnvVar('DB_USER', 'root');
+$db_name = getEnvVar('DB_NAME', '');
+$db_user = getEnvVar('DB_USER', '');
 $db_pass = getEnvVar('DB_PASS', '');
-$jwt_secret = getEnvVar('JWT_SECRET', 'secret_key_neuro_2026_jwt!');
+$jwt_secret = getEnvVar('JWT_SECRET', '');
+$has_jwt_secret = ($jwt_secret !== '');
+
+function verifyPasswordHash($password, $storedHash, $jwt_secret) {
+    if (!is_string($storedHash) || $storedHash === '') {
+        return ['ok' => false, 'needs_rehash' => false];
+    }
+    if (preg_match('/^\$2[aby]\$/', $storedHash)) {
+        return ['ok' => password_verify($password, $storedHash), 'needs_rehash' => false];
+    }
+    // Compatibilidade transitória com hash HMAC-SHA256 legado (atualizado para bcrypt no login)
+    if ($jwt_secret !== '') {
+        $legacy = hash_hmac('sha256', $password, $jwt_secret);
+        if (hash_equals($storedHash, $legacy)) {
+            return ['ok' => true, 'needs_rehash' => true];
+        }
+    }
+    return ['ok' => false, 'needs_rehash' => false];
+}
 
 // -------------------------------------------------------------------------
 // 3. Conexão com Banco de Dados via PDO com Prepared Statements
@@ -222,7 +249,7 @@ function autoSeedDatabase($pdo, $jwt_secret) {
             $seedUser = trim(getEnvVar('ADMIN_USER', ''));
             $seedPass = getEnvVar('ADMIN_PASSWORD', '');
             if ($seedUser !== '' && $seedPass !== '') {
-                $pass_hash = hash_hmac('sha256', $seedPass, $jwt_secret);
+                $pass_hash = password_hash($seedPass, PASSWORD_BCRYPT);
                 $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)")
                     ->execute(['Dra. Andreia Britto', $seedUser, $pass_hash, 'admin', 'Neuropsicopedagoga']);
             }
@@ -490,10 +517,9 @@ function sendResponse($code, $data) {
 function checkDbConnection() {
     global $pdo, $pdo_error;
     if ($pdo === null) {
-        sendResponse(500, [
+        sendResponse(503, [
             "error" => "Conexão com o banco de dados indisponível no momento.",
-            "details" => $pdo_error,
-            "tip" => "Se você está no ambiente de visualização temporário (AI Studio), certifique-se de que os dados do banco de dados estejam preenchidos no arquivo .env na raiz do projeto e que o acesso externo do MySQL esteja liberado no painel da Hostinger. Se já publicou o site na Hostinger, confirme se as credenciais do banco 'u539840995_neuro' estão configuradas corretamente no .env usando host 'localhost'."
+            "tip" => "Verifique se as variáveis DB_HOST, DB_NAME, DB_USER e DB_PASS estão configuradas corretamente no servidor."
         ]);
     }
 }
@@ -719,6 +745,9 @@ function generateJWT($user_id, $username, $secret) {
 
 // Validar se o token recebido no cabeçalho 'Authorization: Bearer <token>' é válido
 function validateAuth($secret) {
+    if ($secret === '') {
+        sendResponse(503, ["error" => "JWT_SECRET não configurado no servidor."]);
+    }
     $authHeader = '';
     if (function_exists('getallheaders')) {
         $headers = getallheaders();
@@ -788,6 +817,9 @@ $method = $_SERVER['REQUEST_METHOD'];
 // ROTAS DE AUTENTICAÇÃO (Login de Administração)
 // -------------------------------------------------------------------------
 if ($route === '/api/auth/login' && $method === 'POST') {
+    if (!$has_jwt_secret) {
+        sendResponse(503, ["error" => "JWT_SECRET não configurado no servidor."]);
+    }
     $input = json_decode(file_get_contents('php://input'), true);
     $user = isset($input['username']) ? trim($input['username']) : '';
     $pass = isset($input['password']) ? (string)$input['password'] : '';
@@ -801,31 +833,38 @@ if ($route === '/api/auth/login' && $method === 'POST') {
         $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE usuario = ? LIMIT 1");
         $stmt->execute([$user]);
         $db_user_data = $stmt->fetch();
-        $computed_hash = hash_hmac('sha256', $pass, $jwt_secret);
         
-        if ($db_user_data && hash_equals((string)$db_user_data['senha_hash'], $computed_hash)) {
-            $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
-            sendResponse(200, [
-                "success" => true,
-                "msg" => "Login realizado com sucesso!",
-                "username" => $db_user_data['usuario'],
-                "name" => $db_user_data['nome'],
-                "token" => $token
-            ]);
+        if ($db_user_data) {
+            $verification = verifyPasswordHash($pass, (string)$db_user_data['senha_hash'], $jwt_secret);
+            if ($verification['ok']) {
+                if ($verification['needs_rehash']) {
+                    $rehash = password_hash($pass, PASSWORD_BCRYPT);
+                    $pdo->prepare("UPDATE usuarios SET senha_hash = ? WHERE id = ?")->execute([$rehash, $db_user_data['id']]);
+                }
+                $token = generateJWT($db_user_data['id'], $db_user_data['usuario'], $jwt_secret);
+                sendResponse(200, [
+                    "success" => true,
+                    "msg" => "Login realizado com sucesso!",
+                    "username" => $db_user_data['usuario'],
+                    "name" => $db_user_data['nome'],
+                    "token" => $token
+                ]);
+            }
         }
 
-        // Sincroniza hash caso ADMIN_USER / ADMIN_PASSWORD / JWT_SECRET tenham sido alterados no .env
+        // Sincroniza hash bcrypt caso ADMIN_USER / ADMIN_PASSWORD estejam configurados no servidor
         $envAdminUser = trim(getEnvVar('ADMIN_USER', ''));
         $envAdminPass = getEnvVar('ADMIN_PASSWORD', '');
         if ($envAdminUser !== '' && $envAdminPass !== '' && hash_equals($envAdminUser, $user) && hash_equals($envAdminPass, $pass)) {
+            $newHash = password_hash($pass, PASSWORD_BCRYPT);
             if ($db_user_data) {
                 $upd = $pdo->prepare("UPDATE usuarios SET senha_hash = ? WHERE id = ?");
-                $upd->execute([$computed_hash, $db_user_data['id']]);
+                $upd->execute([$newHash, $db_user_data['id']]);
                 $uid = $db_user_data['id'];
                 $uname = $db_user_data['nome'];
             } else {
                 $ins = $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)");
-                $ins->execute(['Dra. Andreia Britto', $envAdminUser, $computed_hash, 'admin', 'Neuropsicopedagoga']);
+                $ins->execute(['Dra. Andreia Britto', $envAdminUser, $newHash, 'admin', 'Neuropsicopedagoga']);
                 $uid = $pdo->lastInsertId();
                 $uname = 'Dra. Andreia Britto';
             }
@@ -840,11 +879,10 @@ if ($route === '/api/auth/login' && $method === 'POST') {
         }
     }
     
-    // 2. Se o banco não estiver conectado, informar claramente em vez de gerar token fantasma (id: 999)
+    // 2. Se o banco não estiver conectado, informar claramente
     if ($pdo === null) {
         sendResponse(503, [
-            "error" => "Banco de dados indisponível. Verifique as credenciais no arquivo .env e a liberação do MySQL.",
-            "details" => $pdo_error
+            "error" => "Banco de dados indisponível. Verifique as credenciais no arquivo .env e a liberação do MySQL."
         ]);
     }
     
@@ -1230,6 +1268,7 @@ if (preg_match('#^/api/blog/(\d+)$#', $route, $matches)) {
 // REQUISIÇÕES DE CONTATO (Leads & Mensagens de Formulário)
 // -------------------------------------------------------------------------
 if ($route === '/api/contact' && $method === 'POST') {
+    checkDbConnection();
     $input = json_decode(file_get_contents('php://input'), true);
     $nome = isset($input['nome']) ? trim($input['nome']) : '';
     $email = isset($input['email']) ? trim($input['email']) : '';
@@ -1253,109 +1292,165 @@ if ($route === '/api/contact' && $method === 'POST') {
 // Visualizar contatos coletados na tela Administrativa
 if ($route === '/api/admin/contact-requests' && $method === 'GET') {
     validateAuth($jwt_secret);
+    checkDbConnection();
     $stmt = $pdo->query("SELECT * FROM mensagens ORDER BY criado_em DESC");
     sendResponse(200, $stmt->fetchAll());
 }
 
 if (preg_match('#^/api/admin/contact-requests/(\d+)/toggle-read$#', $route, $matches) && $method === 'POST') {
     validateAuth($jwt_secret);
+    checkDbConnection();
     $id = intval($matches[1]);
     
-    if ($pdo !== null) {
-        $stmt = $pdo->prepare("SELECT lida FROM mensagens WHERE id = ?");
-        $stmt->execute([$id]);
-        $mensagem = $stmt->fetch();
-        
-        if ($mensagem) {
-            $new_lida = $mensagem['lida'] ? 0 : 1;
-            $stmtUpdate = $pdo->prepare("UPDATE mensagens SET lida = ? WHERE id = ?");
-            $stmtUpdate->execute([$new_lida, $id]);
-            sendResponse(200, ["success" => true, "msg" => "Status alterado."]);
-        } else {
-            sendResponse(404, ["error" => "Mensagem não encontrada."]);
-        }
+    $stmt = $pdo->prepare("SELECT lida FROM mensagens WHERE id = ?");
+    $stmt->execute([$id]);
+    $mensagem = $stmt->fetch();
+    
+    if ($mensagem) {
+        $new_lida = $mensagem['lida'] ? 0 : 1;
+        $stmtUpdate = $pdo->prepare("UPDATE mensagens SET lida = ? WHERE id = ?");
+        $stmtUpdate->execute([$new_lida, $id]);
+        sendResponse(200, ["success" => true, "msg" => "Status alterado."]);
     }
-    sendResponse(200, ["success" => true, "msg" => "Offline bypass."]);
+    sendResponse(404, ["error" => "Mensagem não encontrada."]);
 }
 
 if (preg_match('#^/api/admin/contact-requests/(\d+)$#', $route, $matches) && $method === 'DELETE') {
     validateAuth($jwt_secret);
+    checkDbConnection();
     $id = intval($matches[1]);
     
-    if ($pdo !== null) {
-        $stmt = $pdo->prepare("DELETE FROM mensagens WHERE id = ?");
-        $stmt->execute([$id]);
-        sendResponse(200, ["success" => true, "msg" => "Mensagem excluída com sucesso."]);
-    }
-    sendResponse(200, ["success" => true, "msg" => "Offline bypass."]);
+    $stmt = $pdo->prepare("DELETE FROM mensagens WHERE id = ?");
+    $stmt->execute([$id]);
+    sendResponse(200, ["success" => true, "msg" => "Mensagem excluída com sucesso."]);
 }
 
 // -------------------------------------------------------------------------
-// REQUISITO DE UPLOAD DE IMAGENS (Físico ou Paridade Base64)
+// NEWSLETTER (Paridade com backend Node)
+// -------------------------------------------------------------------------
+if ($route === '/api/newsletter' && $method === 'POST') {
+    checkDbConnection();
+    $input = json_decode(file_get_contents('php://input'), true);
+    $email = isset($input['email']) ? strtolower(trim($input['email'])) : '';
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        sendResponse(400, ["error" => "Por favor, forneça um e-mail válido."]);
+    }
+    try {
+        $stmt = $pdo->prepare("INSERT INTO newsletter (email) VALUES (?)");
+        $stmt->execute([$email]);
+        sendResponse(201, ["success" => true, "msg" => "E-mail cadastrado com sucesso na nossa newsletter!"]);
+    } catch (PDOException $e) {
+        if ($e->getCode() === '23000') {
+            sendResponse(200, ["success" => true, "msg" => "Este e-mail já está cadastrado em nossa newsletter!"]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao salvar assinatura."]);
+    }
+}
+
+if ($route === '/api/admin/newsletter' && $method === 'GET') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    $stmt = $pdo->query("SELECT * FROM newsletter ORDER BY criado_em DESC");
+    sendResponse(200, $stmt->fetchAll());
+}
+
+if (preg_match('#^/api/admin/newsletter/(\d+)$#', $route, $matches) && $method === 'DELETE') {
+    validateAuth($jwt_secret);
+    checkDbConnection();
+    $id = intval($matches[1]);
+    $stmt = $pdo->prepare("DELETE FROM newsletter WHERE id = ?");
+    $stmt->execute([$id]);
+    sendResponse(200, ["success" => true, "msg" => "Assinante removido!"]);
+}
+
+// -------------------------------------------------------------------------
+// REQUISITO DE UPLOAD DE IMAGENS (Validação Estrita de Tipo, Extensão e Tamanho)
 // -------------------------------------------------------------------------
 if ($route === '/api/upload' && $method === 'POST') {
     validateAuth($jwt_secret);
+    $max_bytes = 5 * 1024 * 1024; // 5 MB
+    $allowed_mimes = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif'
+    ];
     
-    // Fallback Redundante Compacto Base64 se a pasta /uploads não for gravável
+    // Upload Base64 validado (apenas imagens permitidas)
     if (isset($_POST['upload_base64']) || isset($_POST['foto_base64'])) {
         $img_base64 = isset($_POST['upload_base64']) ? $_POST['upload_base64'] : $_POST['foto_base64'];
+        if (!is_string($img_base64) || !preg_match('#^data:image/(jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$#', $img_base64, $m)) {
+            sendResponse(400, ["error" => "Formato Base64 inválido. Envie apenas imagens JPG, PNG, WEBP ou GIF."]);
+        }
+        $decoded = base64_decode($m[2], true);
+        if ($decoded === false || strlen($decoded) === 0 || strlen($decoded) > $max_bytes) {
+            sendResponse(400, ["error" => "Imagem Base64 inválida ou excede o limite de 5 MB."]);
+        }
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $detected = finfo_buffer($finfo, $decoded);
+            finfo_close($finfo);
+            if (!isset($allowed_mimes[$detected])) {
+                sendResponse(400, ["error" => "Conteúdo do arquivo não é uma imagem válida."]);
+            }
+        }
         sendResponse(200, [
-            "success" => true, 
-            "url" => $img_base64, 
-            "msg" => "Upload realizado em formato inline de alta compatibilidade Base64."
+            "success" => true,
+            "url" => $img_base64,
+            "msg" => "Imagem validada e armazenada em formato Base64."
         ]);
     }
     
-    // Upload físico padrão
+    // Upload físico validado
     if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
+        if ($_FILES['photo']['size'] > $max_bytes) {
+            sendResponse(400, ["error" => "A imagem excede o limite máximo de 5 MB."]);
+        }
         $file_tmp = $_FILES['photo']['tmp_name'];
-        $file_name = basename($_FILES['photo']['name']);
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $detected_mime = finfo_file($finfo, $file_tmp);
+        finfo_close($finfo);
+
+        if (!isset($allowed_mimes[$detected_mime]) || @getimagesize($file_tmp) === false) {
+            sendResponse(400, ["error" => "Arquivo não permitido. Envie apenas imagens JPG, PNG, WEBP ou GIF."]);
+        }
         
-        // Gerar um nome único seguro contra sobrescritas
-        $ext = pathinfo($file_name, PATHINFO_EXTENSION);
-        $safe_name = uniqid('profile_') . '.' . $ext;
-        
-        // Diretório físico na Hostinger
+        $safe_ext = $allowed_mimes[$detected_mime];
+        $safe_name = 'img_' . bin2hex(random_bytes(16)) . '.' . $safe_ext;
         $upload_dir = dirname(__DIR__) . '/uploads/';
         if (!is_dir($upload_dir)) {
             mkdir($upload_dir, 0755, true);
         }
-        
         $dest_path = $upload_dir . $safe_name;
         
         if (move_uploaded_file($file_tmp, $dest_path)) {
             sendResponse(200, [
                 "success" => true,
                 "url" => "/uploads/" . $safe_name,
-                "msg" => "Upload físico realizado com sucesso!"
+                "msg" => "Upload realizado com sucesso!"
             ]);
         } else {
-            // Se falhar o upload físico por permissão CHMOD na Hostinger, reverte automaticamente para base64
-            $type = pathinfo($file_tmp, PATHINFO_EXTENSION);
             $img_data = file_get_contents($file_tmp);
-            $base64_revert = 'data:image/' . $type . ';base64,' . base64_encode($img_data);
+            $base64_revert = 'data:' . $detected_mime . ';base64,' . base64_encode($img_data);
             sendResponse(200, [
-                "success" => true, 
-                "url" => $base64_revert, 
-                "msg" => "Físico indisponível. Revertido automaticamente para codificação Base64 inline."
+                "success" => true,
+                "url" => $base64_revert,
+                "msg" => "Armazenamento físico indisponível; imagem convertida em Base64."
             ]);
         }
     }
     
-    sendResponse(400, ["error" => "Nenhum arquivo físico ou Base64 detectado para upload."]);
+    sendResponse(400, ["error" => "Nenhuma imagem válida enviada para upload."]);
 }
 
 // -------------------------------------------------------------------------
-// Rota dedicada para Teste de Conexão e Diagnóstico de Banco de Dados
+// Rota protegida para Teste de Conexão de Banco de Dados (somente Admin)
 // -------------------------------------------------------------------------
 if ($route === '/api/db-test') {
+    validateAuth($jwt_secret);
     if ($pdo !== null) {
         try {
-            // Executa uma consulta básica rápida para confirmar funcionalidade plena
-            $stmt = $pdo->query("SELECT 1");
-            $test_query = $stmt->fetchColumn();
-            
-            // Buscar lista de tabelas presentes para enriquecer o diagnóstico
+            $pdo->query("SELECT 1");
             $tables_stmt = $pdo->query("SHOW TABLES");
             $tables = $tables_stmt->fetchAll(PDO::FETCH_COLUMN);
             
@@ -1364,42 +1459,21 @@ if ($route === '/api/db-test') {
                 "msg" => "Conexão com o banco de dados estabelecida com pleno êxito!",
                 "connection" => "Ativa",
                 "details" => [
-                    "host" => $db_host,
-                    "database" => $db_name,
-                    "user" => $db_user,
+                    "status" => "Conectado",
                     "engine" => "MySQL / MariaDB via PDO",
-                    "php_version" => phpversion(),
-                    "tables_found" => count($tables),
-                    "tables" => $tables
+                    "tables_found" => count($tables)
                 ]
             ]);
         } catch (PDOException $e) {
             sendResponse(500, [
                 "success" => false,
-                "msg" => "Falha ao executar query de teste no banco de dados.",
-                "error" => $e->getMessage(),
-                "details" => [
-                    "host" => $db_host,
-                    "database" => $db_name,
-                    "user" => $db_user
-                ]
+                "msg" => "Falha ao executar query de teste no banco de dados."
             ]);
         }
     } else {
-        sendResponse(200, [
+        sendResponse(503, [
             "success" => false,
-            "msg" => "Não foi possível conectar ao banco de dados.",
-            "error" => $pdo_error,
-            "details" => [
-                "host" => $db_host,
-                "database" => $db_name,
-                "user" => $db_user
-            ],
-            "recommendations" => [
-                "Hostinger Local" => "Se o seu site já está rodando na Hostinger, as credenciais no .env devem usar DB_HOST='localhost' e a senha correta criada para a base '$db_name'.",
-                "Conexao Externa" => "Se o projeto está sendo testado de fora da Hostinger (como no AI Studio), a Hostinger frequentemente bloqueia conexões de IPs externos ao MySQL por padrão. Você precisará ir ao painel hPanel -> Bancos de Dados -> MySQL Remoto, e cadastrar o IP deste servidor, ou liberar acesso geral de qualquer IP ('%') para testes rápidos.",
-                "Fichas e Tabelas" => "Você já possui o arquivo '/database_schema.sql' pronto para importações via phpMyAdmin ou MySQL Workbench para gerar todas as tabelas requeridas automaticamente!"
-            ]
+            "msg" => "Não foi possível conectar ao banco de dados."
         ]);
     }
 }
@@ -1466,46 +1540,13 @@ if (preg_match('#^/api/profile/([a-zA-Z0-9_-]+)$#', $route, $matches) && $method
 
 if ($route === '/api/admin/profile' && $method === 'GET') {
     $user_data = validateAuth($jwt_secret);
-    
-    // Fallback local caso DB não exista
-    if ($pdo === null) {
-        if ($user_data['id'] == 999) {
-            sendResponse(200, [
-                "id" => 999,
-                "nome" => "Dra. Marina Silva (Local)",
-                "usuario" => "admin",
-                "avatar" => "https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=100",
-                "capa" => "",
-                "telefone" => "(11) 99999-8888",
-                "nivel" => "admin",
-                "bio" => "Profissional de desenvolvimento local.",
-                "especialidade" => "Neuropsicopedagoga",
-                "instagram" => "@marinasilva",
-                "linkedin" => "marinasilva"
-            ]);
-        }
-    }
-    
     checkDbConnection();
     
     $stmt = $pdo->prepare("SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1");
     $stmt->execute([$user_data['id']]);
     $res = $stmt->fetch();
-    
-    if (!$res && $user_data['id'] == 999) {
-        sendResponse(200, [
-            "id" => 999,
-            "nome" => "Dra. Marina Silva (Local)",
-            "usuario" => "admin",
-            "avatar" => "https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=100",
-            "capa" => "",
-            "telefone" => "(11) 99999-8888",
-            "nivel" => "admin",
-            "bio" => "",
-            "especialidade" => "",
-            "instagram" => "",
-            "linkedin" => ""
-        ]);
+    if (!$res) {
+        sendResponse(404, ["error" => "Usuário não encontrado."]);
     }
     sendResponse(200, $res);
 }
@@ -1514,6 +1555,9 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
     $user_data = validateAuth($jwt_secret);
     checkDbConnection();
     $input = json_decode(file_get_contents('php://input'), true);
+    if (!is_array($input)) {
+        sendResponse(400, ["error" => "Dados inválidos."]);
+    }
     
     $fields = ["nome = ?", "avatar = ?", "capa = ?", "telefone = ?", "bio = ?", "especialidade = ?", "instagram = ?", "linkedin = ?"];
     $params = [
@@ -1529,7 +1573,7 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
     
     if (!empty($input['password'])) {
         $fields[] = "senha_hash = ?";
-        $params[] = hash_hmac('sha256', $input['password'], $jwt_secret);
+        $params[] = password_hash((string)$input['password'], PASSWORD_BCRYPT);
     }
     
     $params[] = $user_data['id'];
@@ -1546,13 +1590,15 @@ if ($route === '/api/admin/profile' && $method === 'POST') {
 // -------------------------------------------------------------------------
 if ($route === '/api/admin/sales' && $method === 'GET') {
     validateAuth($jwt_secret);
-    $stmt = $pdo->query("SELECT * FROM vendas ORDER BY data_venda DESC");
+    checkDbConnection();
+    $stmt = $pdo->query("SELECT * FROM vendas ORDER BY id DESC");
     $vendas = $stmt->fetchAll();
     
-    // Calcular estatísticas básicas
     $total_vendas = 0;
-    foreach ($vendas as $v) {
-        if ($v['status'] === 'Pago') {
+    foreach ($vendas as &$v) {
+        if (!isset($v['data_venda']) && isset($v['criado_em'])) $v['data_venda'] = $v['criado_em'];
+        if (!isset($v['produto_nome']) && isset($v['produto_titulo'])) $v['produto_nome'] = $v['produto_titulo'];
+        if ($v['status'] === 'Pago' || $v['status'] === 'Concluído') {
             $total_vendas += floatval($v['valor']);
         }
     }
@@ -1568,6 +1614,7 @@ if ($route === '/api/admin/sales' && $method === 'GET') {
 
 if ($route === '/api/admin/sales/toggle-status' && $method === 'POST') {
     validateAuth($jwt_secret);
+    checkDbConnection();
     $input = json_decode(file_get_contents('php://input'), true);
     $id = isset($input['id']) ? intval($input['id']) : 0;
     $status = isset($input['status']) ? $input['status'] : '';
@@ -1581,67 +1628,66 @@ if ($route === '/api/admin/sales/toggle-status' && $method === 'POST') {
 }
 
 if ($route === '/api/sales' && $method === 'POST') {
+    checkDbConnection();
     $input = json_decode(file_get_contents('php://input'), true);
     
     $cliente_nome = isset($input['cliente_nome']) ? trim($input['cliente_nome']) : '';
     $cliente_email = isset($input['cliente_email']) ? trim($input['cliente_email']) : '';
     $produtos = isset($input['produtos']) && is_array($input['produtos']) ? $input['produtos'] : [];
-    $metodo_pagamento = isset($input['metodo_pagamento']) ? $input['metodo_pagamento'] : 'PIX';
+    $allowed_methods = ['PIX', 'Cartão', 'Boleto', 'A combinar'];
+    $metodo_pagamento = (isset($input['metodo_pagamento']) && in_array($input['metodo_pagamento'], $allowed_methods, true))
+        ? $input['metodo_pagamento']
+        : 'A combinar';
     
-    if (empty($cliente_nome) || empty($cliente_email) || empty($produtos)) {
-        sendResponse(400, ["error" => "Dados do checkout incompletos."]);
+    if ($cliente_nome === '' || $cliente_email === '' || empty($produtos)) {
+        sendResponse(400, ["error" => "Dados do pedido incompletos."]);
     }
     
     $inseridos = [];
-    
     foreach ($produtos as $prod) {
-        $rawPrice = 0;
-        if (isset($prod['preco'])) {
-            if (is_string($prod['preco'])) {
-                $rawPrice = floatval(str_replace(',', '.', preg_replace('/[^\d.,]/', '', $prod['preco'])));
-            } else if (is_numeric($prod['preco'])) {
-                $rawPrice = floatval($prod['preco']);
-            }
+        $produto_id = isset($prod['id']) ? intval($prod['id']) : 0;
+        if ($produto_id <= 0) {
+            sendResponse(400, ["error" => "Produto inválido no pedido."]);
         }
-        
-        $produto_id = isset($prod['id']) ? intval($prod['id']) : null;
-        $produto_nome = isset($prod['titulo']) ? $prod['titulo'] : (isset($prod['nome']) ? $prod['nome'] : 'Produto sem nome');
-        
-        if ($pdo !== null) {
-            $stmt = $pdo->prepare("INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([
-                $cliente_nome,
-                $cliente_email,
-                $produto_id,
-                $produto_nome,
-                number_format($rawPrice, 2, '.', ''),
-                'Pago',
-                $metodo_pagamento
-            ]);
-            $inserted_id = $pdo->lastInsertId();
-            
-            $inseridos[] = [
-                'id' => $inserted_id,
-                'cliente_nome' => $cliente_nome,
-                'cliente_email' => $cliente_email,
-                'produto_nome' => $produto_nome,
-                'metodo_pagamento' => $metodo_pagamento,
-                'status' => 'Pago'
-            ];
-        } else {
-            // Em modo offline JSON fallback não há tabela de vendas, apenas ignorar por agora
-            $inseridos[] = [
-                'id' => time() + rand(1, 1000),
-                'cliente_nome' => $cliente_nome,
-                'cliente_email' => $cliente_email,
-                'produto_nome' => $produto_nome,
-                'metodo_pagamento' => $metodo_pagamento,
-                'status' => 'Pago (Offline)'
-            ];
+        // Preço e título sempre obtidos do banco de dados (nunca do navegador)
+        $pStmt = $pdo->prepare("SELECT id, titulo, preco FROM produtos WHERE id = ? LIMIT 1");
+        $pStmt->execute([$produto_id]);
+        $dbProd = $pStmt->fetch();
+        if (!$dbProd) {
+            sendResponse(404, ["error" => "Produto #$produto_id não encontrado."]);
         }
+        $qty = isset($prod['quantity']) ? max(1, min(50, intval($prod['quantity']))) : 1;
+        $unitPrice = floatval(str_replace(',', '.', preg_replace('/[^\d.,]/', '', (string)$dbProd['preco'])));
+        $totalPrice = $unitPrice * $qty;
+        $pedido_id = '#' . substr((string)time(), -4) . random_int(10, 99);
+        
+        $stmt = $pdo->prepare("INSERT INTO vendas (pedido_id, cliente_nome, cliente_email, produto_id, produto_nome, produto_titulo, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([
+            $pedido_id,
+            $cliente_nome,
+            $cliente_email,
+            $dbProd['id'],
+            $dbProd['titulo'],
+            $dbProd['titulo'],
+            number_format($totalPrice, 2, '.', ''),
+            'Pendente',
+            $metodo_pagamento
+        ]);
+        $inserted_id = $pdo->lastInsertId();
+        
+        $inseridos[] = [
+            'id' => $inserted_id,
+            'pedido_id' => $pedido_id,
+            'cliente_nome' => $cliente_nome,
+            'cliente_email' => $cliente_email,
+            'produto_nome' => $dbProd['titulo'],
+            'valor' => number_format($totalPrice, 2, '.', ''),
+            'metodo_pagamento' => $metodo_pagamento,
+            'status' => 'Pendente'
+        ];
     }
     
-    sendResponse(200, ["success" => true, "vendas" => $inseridos, "msg" => "Pedidos gerados com sucesso."]);
+    sendResponse(201, ["success" => true, "vendas" => $inseridos, "msg" => "Pedido registrado como pendente."]);
 }
 
 // -------------------------------------------------------------------------
@@ -1651,7 +1697,7 @@ if ($route === '/api/health') {
     sendResponse(200, [
         "status" => ($pdo !== null) ? "online" : "partial", 
         "engine" => "PHP " . phpversion(), 
-        "database" => ($pdo !== null) ? "MySQL conectado via PDO" : "Desconectado: " . $pdo_error,
+        "database" => ($pdo !== null) ? "connected" : "disconnected",
         "timestamp" => time()
     ]);
 }

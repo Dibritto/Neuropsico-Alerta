@@ -5,19 +5,48 @@ import { createServer as createViteServer } from 'vite';
 import mysql from 'mysql2/promise';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'secret_key_neuro_2026_jwt!';
+const HAS_ENV_JWT_SECRET = Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== '');
+const JWT_SECRET = HAS_ENV_JWT_SECRET
+  ? (process.env.JWT_SECRET as string).trim()
+  : crypto.randomBytes(32).toString('hex');
+
+if (!HAS_ENV_JWT_SECRET) {
+  console.warn('JWT_SECRET is not set. Using an ephemeral in-memory signing key; set JWT_SECRET in your server environment for persistent sessions.');
+}
 
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPasswordBcrypt(password: string): string {
+  return bcrypt.hashSync(password, 10);
+}
+
+function verifyPassword(password: string, storedHash: string): { ok: boolean; needsRehash: boolean } {
+  if (!storedHash) return { ok: false, needsRehash: false };
+  // Support PHP password_hash ($2y$) and bcryptjs ($2a$/$2b$)
+  if (/^\$2[aby]\$/.test(storedHash)) {
+    const normalized = storedHash.startsWith('$2y$') ? '$2b$' + storedHash.slice(4) : storedHash;
+    return { ok: bcrypt.compareSync(password, normalized), needsRehash: false };
+  }
+  // Legacy HMAC-SHA256 verification (auto-upgraded to bcrypt on login when JWT_SECRET is set)
+  if (HAS_ENV_JWT_SECRET) {
+    const legacyHash = crypto.createHmac('sha256', JWT_SECRET).update(password).digest('hex');
+    if (safeEqual(storedHash, legacyHash)) {
+      return { ok: true, needsRehash: true };
+    }
+  }
+  return { ok: false, needsRehash: false };
 }
 
 // --- DATABASE STATE ---
@@ -28,7 +57,7 @@ const dbConfig = {
   host: process.env.DB_HOST || 'localhost',
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASS || '',
-  database: process.env.DB_NAME || 'u539840995_neuro',
+  database: process.env.DB_NAME || '',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
@@ -97,36 +126,40 @@ app.post('/api/auth/login', async (req, res) => {
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM usuarios WHERE usuario = ? LIMIT 1', [username]);
-    const hmac = crypto.createHmac('sha256', JWT_SECRET);
-    hmac.update(password);
-    const computedHash = hmac.digest('hex');
 
-    if (rows.length > 0 && safeEqual(String(rows[0].senha_hash || ''), computedHash)) {
+    if (rows.length > 0) {
       const dbUser = rows[0];
-      const token = jwt.sign({ id: dbUser.id, user: dbUser.usuario }, JWT_SECRET, { expiresIn: '24h' });
-      return res.json({
-        success: true,
-        msg: 'Login realizado com sucesso!',
-        username: dbUser.usuario,
-        name: dbUser.nome,
-        token
-      });
+      const verification = verifyPassword(password, String(dbUser.senha_hash || ''));
+      if (verification.ok) {
+        if (verification.needsRehash) {
+          await db.execute('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [hashPasswordBcrypt(password), dbUser.id]);
+        }
+        const token = jwt.sign({ id: dbUser.id, user: dbUser.usuario }, JWT_SECRET, { expiresIn: '24h' });
+        return res.json({
+          success: true,
+          msg: 'Login realizado com sucesso!',
+          username: dbUser.usuario,
+          name: dbUser.nome,
+          token
+        });
+      }
     }
 
-    // Sincroniza hash caso ADMIN_USER / ADMIN_PASSWORD / JWT_SECRET tenham sido alterados no ambiente
+    // Sync password hash when ADMIN_USER / ADMIN_PASSWORD are explicitly configured in server env
     const envAdminUser = (process.env.ADMIN_USER || '').trim();
     const envAdminPass = process.env.ADMIN_PASSWORD || '';
     if (envAdminUser && envAdminPass && safeEqual(envAdminUser, username) && safeEqual(envAdminPass, password)) {
+      const newHash = hashPasswordBcrypt(password);
       let userId: number;
       let userName = 'Dra. Andreia Britto';
       if (rows.length > 0) {
         userId = rows[0].id;
         userName = rows[0].nome;
-        await db.execute('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [computedHash, userId]);
+        await db.execute('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [newHash, userId]);
       } else {
         const [ins]: any = await db.execute(
           'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
-          [userName, envAdminUser, computedHash, 'admin', 'Neuropsicopedagoga']
+          [userName, envAdminUser, newHash, 'admin', 'Neuropsicopedagoga']
         );
         userId = ins.insertId;
       }
@@ -269,6 +302,12 @@ app.get('/api/admin/profile', validateAuth, async (req: any, res) => {
 });
 
 app.get('/api/profile/:username', async (req, res) => {
+  if (!isDbConnected) {
+    return res.status(503).json({
+      error: 'Serviço temporariamente indisponível.',
+      unavailable: true
+    });
+  }
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT nome, avatar, capa, telefone, bio, especialidade, instagram, linkedin FROM usuarios WHERE usuario = ? LIMIT 1', [req.params.username]);
@@ -277,60 +316,57 @@ app.get('/api/profile/:username', async (req, res) => {
     }
     return res.status(404).json({ error: 'Perfil não encontrado.' });
   } catch (err: any) {
-    console.error("SQL public profile fetch failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      lastDbError = { code: err.code, message: err.message };
+      console.warn(`DB unavailable for /api/profile/${req.params.username} (${err.code}).`);
+      return res.status(503).json({
+        error: 'Serviço temporariamente indisponível.',
+        unavailable: true
+      });
+    }
+    console.error("SQL public profile fetch failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao carregar perfil.' });
   }
 });
 
 app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
-  const input = req.body;
-  console.log('API POST /api/admin/profile received input:', JSON.stringify(input, null, 2));
-  console.log('User ID from token:', req.user.id);
+  const input = req.body || {};
   try {
     const db = await getDb();
 
     // Get old values for synchronization
     const [oldRows]: any = await db.execute('SELECT nome, especialidade FROM usuarios WHERE id = ?', [req.user.id]);
-    console.log('Old user values:', oldRows[0]);
     const oldName = oldRows[0]?.nome;
     const oldCargo = oldRows[0]?.especialidade;
 
     const allowedFields = ['nome', 'avatar', 'capa', 'telefone', 'bio', 'especialidade', 'instagram', 'linkedin'];
-    console.log('Allowed fields:', allowedFields);
     const fields: string[] = [];
     const params: any[] = [];
 
     for (const field of allowedFields) {
-      if (input.hasOwnProperty(field)) {
+      if (Object.prototype.hasOwnProperty.call(input, field)) {
         fields.push(`${field} = ?`);
         params.push(input[field]);
-        console.log(`Adding field: ${field} = ${input[field]}`);
       }
     }
     
-    if (input.password) {
-      const hmac = crypto.createHmac('sha256', JWT_SECRET);
-      hmac.update(input.password);
+    if (typeof input.password === 'string' && input.password.length > 0) {
       fields.push("senha_hash = ?");
-      params.push(hmac.digest('hex'));
-      console.log('Adding field: senha_hash (updated)');
+      params.push(hashPasswordBcrypt(input.password));
     }
     
     if (fields.length === 0) {
-        console.log('No fields to update.');
-        return res.status(400).json({ error: 'Nenhum campo para atualizar.' });
+      return res.status(400).json({ error: 'Nenhum campo para atualizar.' });
     }
 
     params.push(req.user.id);
     const sql = `UPDATE usuarios SET ${fields.join(', ')} WHERE id = ?`;
-    console.log('Executing SQL:', sql, 'with params:', params);
     
     const [result]: any = await db.execute(sql, params);
-    console.log('Update result:', result);
     
     if (result.affectedRows === 0) {
-        console.log('No rows updated.');
-        return res.status(404).json({ error: 'Perfil não encontrado para atualização.' });
+      return res.status(404).json({ error: 'Perfil não encontrado para atualização.' });
     }
 
     // Sync if name or cargo changed
@@ -392,56 +428,67 @@ app.get('/api/admin/sales', validateAuth, async (req, res) => {
 });
 
 app.post('/api/sales', async (req, res) => {
-  const { cliente_nome, cliente_email, produtos, metodo_pagamento } = req.body;
-  if (!cliente_nome || !cliente_email || !produtos || !Array.isArray(produtos)) {
-    return res.status(400).json({ error: 'Dados do checkout incompletos.' });
+  const { cliente_nome, cliente_email, produtos, metodo_pagamento } = req.body || {};
+  if (!cliente_nome || !cliente_email || !Array.isArray(produtos) || produtos.length === 0) {
+    return res.status(400).json({ error: 'Dados do pedido incompletos.' });
   }
+
+  const allowedMethods = ['PIX', 'Cartão', 'Boleto', 'A combinar'];
+  const paymentMethod = allowedMethods.includes(metodo_pagamento) ? metodo_pagamento : 'A combinar';
 
   const inseridos: any[] = [];
   try {
     const db = await getDb();
     for (const prod of produtos) {
-      let rawPrice = 0;
-      if (typeof prod.preco === 'string') {
-        rawPrice = parseFloat(prod.preco.replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
-      } else if (typeof prod.preco === 'number') {
-        rawPrice = prod.preco;
+      const rawId = Number.parseInt(String(prod?.id), 10);
+      if (!Number.isInteger(rawId) || rawId <= 0) {
+        return res.status(400).json({ error: 'Produto inválido no pedido.' });
       }
-
-      const rawId = parseInt(prod.id) || null;
-      const prodName = prod.titulo || prod.nome || 'Produto sem nome';
+      // Look up authoritative price and title on the server (never trust client price)
+      const [prodRows]: any = await db.execute('SELECT id, titulo, preco FROM produtos WHERE id = ? LIMIT 1', [rawId]);
+      if (!prodRows || prodRows.length === 0) {
+        return res.status(404).json({ error: `Produto #${rawId} não encontrado.` });
+      }
+      const dbProd = prodRows[0];
+      const quantity = Math.min(Math.max(Number.parseInt(String(prod?.quantity || 1), 10) || 1, 1), 50);
+      const unitPrice = parseFloat(String(dbProd.preco).replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+      const totalPrice = unitPrice * quantity;
       const p_id = `#${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 100)}`;
       
       await db.execute(
         'INSERT INTO vendas (pedido_id, cliente_nome, cliente_email, produto_id, produto_nome, produto_titulo, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           p_id,
-          cliente_nome,
-          cliente_email,
-          rawId,
-          prodName,
-          prodName,
-          rawPrice.toFixed(2),
-          'Pago',
-          metodo_pagamento || 'PIX'
+          String(cliente_nome).trim(),
+          String(cliente_email).trim(),
+          dbProd.id,
+          dbProd.titulo,
+          dbProd.titulo,
+          totalPrice.toFixed(2),
+          'Pendente',
+          paymentMethod
         ]
       );
 
       inseridos.push({
         pedido_id: p_id,
-        cliente_nome,
-        cliente_email,
-        produto_id: rawId,
-        produto_nome: prodName,
-        valor: rawPrice.toFixed(2),
-        status: 'Pago',
-        metodo_pagamento: metodo_pagamento || 'PIX'
+        cliente_nome: String(cliente_nome).trim(),
+        cliente_email: String(cliente_email).trim(),
+        produto_id: dbProd.id,
+        produto_nome: dbProd.titulo,
+        valor: totalPrice.toFixed(2),
+        status: 'Pendente',
+        metodo_pagamento: paymentMethod
       });
     }
-    return res.json({ success: true, vendas: inseridos });
+    return res.status(201).json({ success: true, vendas: inseridos, msg: 'Pedido registrado como pendente.' });
   } catch (err: any) {
-    console.error("Erro ao registrar venda no MySQL:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao processar a venda.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento. Tente novamente em instantes.' });
+    }
+    console.error("Erro ao registrar pedido no MySQL:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao registrar o pedido.' });
   }
 });
 
@@ -463,13 +510,22 @@ app.post('/api/admin/sales/toggle-status', validateAuth, async (req, res) => {
 
 // Products
 app.get('/api/products', async (req, res) => {
+  if (!isDbConnected) {
+    return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+  }
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM produtos ORDER BY id DESC');
     res.json(rows);
   } catch (err: any) {
-    console.error("SQL products fetch failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao buscar produtos.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      lastDbError = { code: err.code, message: err.message };
+      console.warn(`DB unavailable for /api/products (${err.code}).`);
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL products fetch failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao buscar produtos.' });
   }
 });
 
@@ -526,13 +582,22 @@ app.delete('/api/products/:id', validateAuth, async (req, res) => {
 
 // Blog
 app.get('/api/blog', async (req, res) => {
+  if (!isDbConnected) {
+    return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+  }
   try {
     const db = await getDb();
     const [rows]: any = await db.execute('SELECT * FROM blog_posts ORDER BY id DESC');
     res.json(rows);
   } catch (err: any) {
-    console.error("SQL blog fetch failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao buscar posts do blog.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      lastDbError = { code: err.code, message: err.message };
+      console.warn(`DB unavailable for /api/blog (${err.code}).`);
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL blog fetch failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao buscar posts do blog.' });
   }
 });
 
@@ -696,20 +761,20 @@ app.delete('/api/admin/newsletter/:id', validateAuth, async (req, res) => {
   }
 });
 
-app.get('/api/db-test', async (req, res) => {
+app.get('/api/db-test', validateAuth, async (req, res) => {
   try {
     const db = await getDb();
     await db.execute('SELECT 1');
+    const [tables]: any = await db.query('SHOW TABLES');
     isDbConnected = true;
     lastDbError = null;
     res.json({
       success: true,
-      msg: `Conexão com o banco de dados ${dbConfig.database} está ATIVA!`,
+      msg: 'Conexão com o banco de dados está ATIVA!',
       details: {
-        host: dbConfig.host,
-        database: dbConfig.database,
-        user: dbConfig.user,
-        status: "Conectado"
+        status: "Conectado",
+        engine: "MySQL2 (Node.js)",
+        tables_found: tables.length
       }
     });
   } catch (err: any) {
@@ -718,13 +783,7 @@ app.get('/api/db-test', async (req, res) => {
     res.status(500).json({
       success: false,
       msg: "Falha na conexão com o banco de dados.",
-      code: err.code || null,
-      error: err.message,
-      details: {
-        host: dbConfig.host,
-        database: dbConfig.database,
-        user: dbConfig.user
-      }
+      code: err.code || null
     });
   }
 });
@@ -814,7 +873,7 @@ async function initDb() {
       \`categoria\` VARCHAR(150) NOT NULL,
       \`data_publicacao\` VARCHAR(50) NOT NULL,
       \`tempo_leitura\` VARCHAR(30) NOT NULL,
-      \`imagem\` VARCHAR(255) NOT NULL,
+      \`imagem\` LONGTEXT NOT NULL,
       \`resumo\` TEXT NOT NULL,
       \`autor_nome\` VARCHAR(100) NOT NULL,
       \`autor_cargo\` VARCHAR(100) NOT NULL,
@@ -946,9 +1005,7 @@ async function initDb() {
       const seedUser = process.env.ADMIN_USER;
       const seedPass = process.env.ADMIN_PASSWORD;
       if (seedUser && seedPass) {
-        const hmac = crypto.createHmac('sha256', JWT_SECRET);
-        hmac.update(seedPass);
-        const passHash = hmac.digest('hex');
+        const passHash = hashPasswordBcrypt(seedPass);
         await db.execute(
           'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
           ['Dra. Andreia Britto', seedUser, passHash, 'admin', 'Neuropsicopedagoga']

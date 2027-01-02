@@ -376,15 +376,10 @@ export default function AdminPage() {
           setContactMessages(JSON.parse(savedMsgs));
         } catch (e) {
           localStorage.removeItem('neuro_messages');
+          setContactMessages([]);
         }
       } else {
-        const defaultMsgs = [
-          { id: 1, nome: "Ana Paula Ramos", email: "ana.ramos@email.com", telefone: "(11) 98765-4321", servico: "Avaliação Neuropsicopedagógica", mensagem: "Gostaria de agendar uma avaliação para o meu filho de 7 anos, que está apresentando dificuldades severas de alfabetização e suspeita de TDAH sugerida pela professora de apoio.", criado_em: "2026-05-24T14:32:00.000Z", lida: 0 },
-          { id: 2, nome: "Marcos Vinícius", email: "marcos.v@email.com", telefone: "(21) 99888-7766", servico: "Intervenção Cognitiva", mensagem: "Olá, faz uma semana que fomos diagnosticados com TEA leve e fomos recomendados a fazer intervenção cognitiva com especialista lúdica. Gostaria de saber os valores das sessões mensais.", criado_em: "2026-05-25T09:15:00.000Z", lida: 1 },
-          { id: 3, nome: "Clara Mendonça", email: "clara.m@email.com", telefone: "(31) 97766-5544", servico: "Orientação para Pais", mensagem: "Minha filha de 5 anos está tendo crises intensas de comportamento após as aulas. Preciso de auxílio clínico para orientações comportamentais na rotina atípica.", criado_em: "2026-05-26T20:10:00.000Z", lida: 0 }
-        ];
-        setContactMessages(defaultMsgs);
-        localStorage.setItem('neuro_messages', JSON.stringify(defaultMsgs));
+        setContactMessages([]);
       }
     }
 
@@ -418,15 +413,10 @@ export default function AdminPage() {
           setNewsletterEmails(JSON.parse(savedNews));
         } catch (e) {
           localStorage.removeItem('neuro_newsletter');
+          setNewsletterEmails([]);
         }
       } else {
-        const defaultNews = [
-          { id: 1, email: "maria.lucia@email.com", criado_em: "2026-06-15T10:00:00.000Z" },
-          { id: 2, email: "carlos.eduardo@email.com", criado_em: "2026-06-18T14:30:00.000Z" },
-          { id: 3, email: "fernanda.souza@email.com", criado_em: "2026-06-25T19:12:00.000Z" }
-        ];
-        setNewsletterEmails(defaultNews);
-        localStorage.setItem('neuro_newsletter', JSON.stringify(defaultNews));
+        setNewsletterEmails([]);
       }
     }
 
@@ -507,30 +497,26 @@ export default function AdminPage() {
     setIsTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch('/api/db-test');
+      const response = await fetch('/api/db-test', {
+        headers: {
+          'Authorization': `Bearer ${adminToken}`
+        }
+      });
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        setTestResult({
+          success: false,
+          msg: data?.msg || data?.error || `Falha ao testar conexão (HTTP ${response.status}).`,
+          error: data?.code ? `Código: ${data.code}` : (data?.error || 'Verifique a autenticação e as variáveis de ambiente do banco no servidor.')
+        });
+        return;
       }
-      const data = await response.json();
       setTestResult(data);
     } catch (error) {
-      // Diagnóstico detalhado de modo Demonstração / Offline
       setTestResult({
         success: false,
-        isDemo: true,
-        msg: "Conexão de teste emulador com paridade de dados de produção!",
-        error: "Modo simulador ativado localmente no AI Studio devido à ausência de servidor PHP nativo em desenvolvimento local.",
-        details: {
-          host: "srv1601.hstgr.io (MySQL)",
-          database: "u539840995_neuro",
-          user: "u539840995_neuro",
-          engine: "PDO MySQL v8.0"
-        },
-        recommendations: {
-          "Arquitetura de API PHP" : "Seu arquivo 'public/api/index.php' foi perfeitamente arquitetado para expor os endpoints diretamente na Hostinger, suportando autenticações de paridade criptográfica JWT.",
-          "Modo de Produção (localhost)" : "Quando publicado e rodando no servidor da Hostinger, o conector PDO acessará o banco de dados locais de forma invisível usando DB_HOST='localhost', maximizando o tempo de resposta do React.",
-          "Liberação de Portas para Testes Remotos" : "Para testar remotamente do editor em tempo real, acesse o hPanel da Hostinger -> MySQL Remoto e habilite as conexões externas para liberar a conectividade ao banco 'u539840995_neuro'."
-        }
+        msg: 'Não foi possível comunicar com o servidor da API.',
+        error: error instanceof Error ? error.message : 'Erro de rede ao consultar /api/db-test.'
       });
     } finally {
       setIsTesting(false);
@@ -620,21 +606,7 @@ export default function AdminPage() {
 
   const handleDeleteProduct = async (id: any) => {
     if (!confirm("Tem certeza de que deseja remover este produto definitivamente do banco de dados?")) return;
-    
-    // 1. ATUALIZAR LOCALMENTE NO LOCALSTORAGE IMEDIATAMENTE
-    const savedProds = localStorage.getItem('neuro_products');
-    if (savedProds) {
-      try {
-        const list = JSON.parse(savedProds);
-        const filtered = list.filter((p: any) => p.id.toString() !== id.toString());
-        localStorage.setItem('neuro_products', JSON.stringify(filtered));
-        setProductsList(filtered);
-      } catch (e) {
-        console.error("Erro deletando produto do storage:", e);
-      }
-    }
 
-    // 2. SINCRONIZAR COM A API PHP
     try {
       const res = await fetch(`/api/products/${id}`, {
         method: 'DELETE',
@@ -642,33 +614,23 @@ export default function AdminPage() {
           'Authorization': `Bearer ${adminToken}`
         }
       });
-      if (res.ok) {
-        showNotification('success', "Produto excluído definitivamente do banco de dados MySQL!");
-      } else {
-        showNotification('success', "Produto removido com sucesso do catálogo local!");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showNotification('error', errData?.error || `Falha ao excluir produto no servidor (HTTP ${res.status}).`);
+        return;
       }
+      const filtered = productsList.filter((p: any) => p.id.toString() !== id.toString());
+      localStorage.setItem('neuro_products', JSON.stringify(filtered));
+      setProductsList(filtered);
+      showNotification('success', "Produto excluído definitivamente do banco de dados MySQL!");
     } catch (e) {
-      showNotification('success', "Produto removido do catálogo local!");
+      showNotification('error', "Erro de conexão ao excluir produto. Nenhuma alteração foi confirmada.");
     }
   };
 
   const handleDeleteBlog = async (id: any) => {
     if (!confirm("Tem certeza de que deseja remover este artigo do blog definitivamente?")) return;
-    
-    // 1. ATUALIZAR LOCALMENTE NO LOCALSTORAGE IMEDIATAMENTE
-    const savedBlog = localStorage.getItem('neuro_blog');
-    if (savedBlog) {
-      try {
-        const list = JSON.parse(savedBlog);
-        const filtered = list.filter((b: any) => b.id.toString() !== id.toString());
-        localStorage.setItem('neuro_blog', JSON.stringify(filtered));
-        setBlogList(filtered);
-      } catch (e) {
-        console.error("Erro deletando artigo do storage:", e);
-      }
-    }
 
-    // 2. SINCRONIZAR COM A API PHP
     try {
       const res = await fetch(`/api/blog/${id}`, {
         method: 'DELETE',
@@ -676,13 +638,17 @@ export default function AdminPage() {
           'Authorization': `Bearer ${adminToken}`
         }
       });
-      if (res.ok) {
-        showNotification('success', "Artigo científico excluído definitivamente do blog!");
-      } else {
-        showNotification('success', "Artigo científico removido com sucesso!");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showNotification('error', errData?.error || `Falha ao excluir artigo no servidor (HTTP ${res.status}).`);
+        return;
       }
+      const filtered = blogList.filter((b: any) => b.id.toString() !== id.toString());
+      localStorage.setItem('neuro_blog', JSON.stringify(filtered));
+      setBlogList(filtered);
+      showNotification('success', "Artigo científico excluído definitivamente do blog!");
     } catch (e) {
-      showNotification('success', "Artigo removido localmente!");
+      showNotification('error', "Erro de conexão ao excluir artigo. Nenhuma alteração foi confirmada.");
     }
   };
 
@@ -694,27 +660,21 @@ export default function AdminPage() {
           'Authorization': `Bearer ${adminToken}`
         }
       });
-      if (res.ok) {
-        showNotification('success', "Status da mensagem atualizado no banco de dados!");
-        loadData();
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showNotification('error', errData?.error || `Falha ao atualizar status da mensagem (HTTP ${res.status}).`);
+        return;
       }
+      showNotification('success', "Status da mensagem atualizado no banco de dados!");
+      loadData();
     } catch (e) {
-      // Fallback local se a API falhar
-      const updated = contactMessages.map((m: any) => {
-        if (m.id.toString() === msgId.toString()) {
-          const currentStatus = m.lida === 1 || m.lida === true;
-          return { ...m, lida: currentStatus ? 0 : 1 };
-        }
-        return m;
-      });
-      setContactMessages(updated);
-      localStorage.setItem('neuro_messages', JSON.stringify(updated));
+      showNotification('error', "Erro de conexão ao atualizar status da mensagem.");
     }
   };
 
   const handleDeleteMessage = async (msgId: any) => {
     if (!confirm("Tem certeza de que realmente deseja excluir permanentemente esta solicitação de contato?")) return;
-    
+
     try {
       const res = await fetch(`/api/admin/contact-requests/${msgId}`, {
         method: 'DELETE',
@@ -722,21 +682,21 @@ export default function AdminPage() {
           'Authorization': `Bearer ${adminToken}`
         }
       });
-      if (res.ok) {
-        showNotification('success', "Mensagem de contato excluída definitivamente.");
-        loadData();
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showNotification('error', errData?.error || `Falha ao excluir mensagem (HTTP ${res.status}).`);
+        return;
       }
+      showNotification('success', "Mensagem de contato excluída definitivamente.");
+      loadData();
     } catch (e) {
-      // Fallback local
-      const filtered = contactMessages.filter((m: any) => m.id.toString() !== msgId.toString());
-      setContactMessages(filtered);
-      localStorage.setItem('neuro_messages', JSON.stringify(filtered));
+      showNotification('error', "Erro de conexão ao excluir mensagem.");
     }
   };
 
   const handleDeleteNewsletter = async (id: any) => {
     if (!confirm("Tem certeza de que realmente deseja remover este assinante da newsletter?")) return;
-    
+
     try {
       const res = await fetch(`/api/admin/newsletter/${id}`, {
         method: 'DELETE',
@@ -744,27 +704,26 @@ export default function AdminPage() {
           'Authorization': `Bearer ${adminToken}`
         }
       });
-      if (res.ok) {
-        showNotification('success', "Assinante da newsletter removido com sucesso.");
-        // Recarregar lista da API
-        try {
-          const newsRes = await fetch('/api/admin/newsletter', {
-            headers: { 'Authorization': `Bearer ${adminToken}` }
-          });
-          if (newsRes.ok) {
-            const rawNews = await newsRes.json();
-            if (Array.isArray(rawNews)) {
-              setNewsletterEmails(rawNews);
-              localStorage.setItem('neuro_newsletter', JSON.stringify(rawNews));
-            }
-          }
-        } catch (err) {}
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showNotification('error', errData?.error || `Falha ao remover assinante (HTTP ${res.status}).`);
+        return;
       }
+      showNotification('success', "Assinante da newsletter removido com sucesso.");
+      try {
+        const newsRes = await fetch('/api/admin/newsletter', {
+          headers: { 'Authorization': `Bearer ${adminToken}` }
+        });
+        if (newsRes.ok) {
+          const rawNews = await newsRes.json();
+          if (Array.isArray(rawNews)) {
+            setNewsletterEmails(rawNews);
+            localStorage.setItem('neuro_newsletter', JSON.stringify(rawNews));
+          }
+        }
+      } catch (err) {}
     } catch (e) {
-      // Fallback local
-      const filtered = newsletterEmails.filter((n: any) => n.id.toString() !== id.toString());
-      setNewsletterEmails(filtered);
-      localStorage.setItem('neuro_newsletter', JSON.stringify(filtered));
+      showNotification('error', "Erro de conexão ao remover assinante.");
     }
   };
 
@@ -961,13 +920,13 @@ export default function AdminPage() {
         if (text.includes('"success":true') || text.includes('id') || text.includes('msg')) {
           showNotification('success', currentProduct ? "Produto atualizado com sucesso no banco de dados MySQL!" : "Produto criado com sucesso no banco de dados MySQL!");
         } else {
-          showNotification('success', currentProduct ? "Alterações gravadas com sucesso no catálogo local!" : "Produto cadastrado com sucesso no catálogo local!");
+          showNotification('error', "Resposta inesperada do servidor ao salvar o produto.");
         }
       } else {
-        showNotification('info', "Gravado em cache local. O servidor MySQL principal sincronizará em produção.");
+        showNotification('error', `Falha ao salvar produto no servidor (HTTP ${res.status}).`);
       }
     } catch (err) {
-      showNotification('info', "Gravado em cache local. Sincronização pendente com servidor MySQL remoto.");
+      showNotification('error', "Erro de conexão ao salvar produto no servidor.");
     } finally {
       setIsSaving(false);
       setProductFormOpen(false);
@@ -1037,13 +996,13 @@ export default function AdminPage() {
         if (text.includes('"success":true') || text.includes('id') || text.includes('msg')) {
           showNotification('success', currentBlog ? "Artigo do blog atualizado no banco MySQL de produção!" : "Novo artigo científico publicado no blog e gravado no banco!");
         } else {
-          showNotification('success', currentBlog ? "Artigo salvo com sucesso no blog local!" : "Artigo publicado com sucesso no blog local!");
+          showNotification('error', "Resposta inesperada do servidor ao salvar o artigo.");
         }
       } else {
-        showNotification('info', "Artigo salvo localmente. Sincronização pendente com servidor remoto em produção.");
+        showNotification('error', `Falha ao salvar artigo no servidor (HTTP ${res.status}).`);
       }
     } catch (err) {
-      showNotification('info', "Artigo salvo localmente. Sincronização automática pendente com MySQL remoto.");
+      showNotification('error', "Erro de conexão ao salvar artigo no servidor.");
     } finally {
       setIsSaving(false);
       setBlogFormOpen(false);
@@ -2130,29 +2089,25 @@ export default function AdminPage() {
                             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2 ${
                               testResult.success ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                             }`}>
-                              {testResult.success ? 'Conectado de Forma Plena' : testResult.isDemo ? 'Diagnóstico Ativo (Emulator)' : 'Erro de Conexão'}
+                              {testResult.success ? 'Conectado de Forma Plena' : 'Erro de Conexão'}
                             </span>
                             <h4 className="text-2xl font-black text-white">{testResult.msg}</h4>
-                            <p className="text-xs text-slate-300 mt-2 leading-relaxed">{testResult.error || 'A conexão com o driver MySQL PDO respondeu com latência de alta performance de maneira saudável!'}</p>
+                            <p className="text-xs text-slate-300 mt-2 leading-relaxed">{testResult.error || 'A conexão com o banco de dados respondeu normalmente.'}</p>
                           </div>
 
                           {/* Data details */}
-                          <div className="grid sm:grid-cols-2 gap-4 bg-slate-950/60 p-5 rounded-2xl border border-slate-800/60 font-mono text-xs">
+                          <div className="grid sm:grid-cols-3 gap-4 bg-slate-950/60 p-5 rounded-2xl border border-slate-800/60 font-mono text-xs">
                             <div>
-                              <span className="text-slate-500">DATABASE HOST:</span>
-                              <span className="text-white ml-2">{testResult.details?.host || "Não disponível"}</span>
+                              <span className="text-slate-500">STATUS:</span>
+                              <span className="text-white ml-2">{testResult.details?.status || (testResult.success ? 'Conectado' : 'Falha')}</span>
                             </div>
                             <div>
-                              <span className="text-slate-500">BD (DB_NAME):</span>
-                              <span className="text-cyan-400 ml-2 font-bold">{testResult.details?.database || "Não disponível"}</span>
+                              <span className="text-slate-500">TABELAS ENCONTRADAS:</span>
+                              <span className="text-cyan-400 ml-2 font-bold">{testResult.details?.tables_found ?? '—'}</span>
                             </div>
                             <div>
-                              <span className="text-slate-500">USUÁRIO (DB_USER):</span>
-                              <span className="text-white ml-2">{testResult.details?.user || "Não disponível"}</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">MÉTODO DE CONEXÃO:</span>
-                              <span className="text-emerald-400 ml-2 font-bold">{testResult.details?.engine || 'MySQL Native Driver PDO'}</span>
+                              <span className="text-slate-500">DRIVER:</span>
+                              <span className="text-emerald-400 ml-2 font-bold">{testResult.details?.engine || 'MySQL'}</span>
                             </div>
                           </div>
 
@@ -2355,15 +2310,15 @@ export default function AdminPage() {
                     <Terminal className="text-slate-850/30 w-32 h-32 absolute -right-6 -bottom-6 -z-10" />
                     <div>
                       <span className="text-slate-500"># Conexão de Banco de Dados de Produção Hostinger</span>
-                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_HOST</span>=<span className="text-emerald-300">"localhost"</span> <span className="text-slate-500 ml-4"># Digite localhost se o MySQL rodar na Hostinger</span></p>
-                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_NAME</span>=<span className="text-emerald-300">"u539840995_neuro"</span> <span className="text-slate-500 ml-4"># Nome da base que criamos</span></p>
-                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_USER</span>=<span className="text-emerald-300">"u539840995_neuro"</span> <span className="text-slate-500 ml-4"># Seu usuário de acesso Hostinger</span></p>
+                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_HOST</span>=<span className="text-emerald-300">"localhost"</span> <span className="text-slate-500 ml-4"># Use localhost se o MySQL rodar na Hostinger</span></p>
+                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_NAME</span>=<span className="text-emerald-300">"seu_banco_mysql"</span> <span className="text-slate-500 ml-4"># Nome da base MySQL</span></p>
+                      <p className="mt-1"><span className="text-cyan-400 font-bold">DB_USER</span>=<span className="text-emerald-300">"seu_usuario_mysql"</span> <span className="text-slate-500 ml-4"># Usuário MySQL</span></p>
                       <p className="mt-1"><span className="text-cyan-400 font-bold">DB_PASS</span>=<span className="text-emerald-300">"sua_senha_segura_do_banco_aqui"</span></p>
                     </div>
 
                     <div className="pt-4 border-t border-slate-800/50">
                       <span className="text-slate-500"># Token JWT do Painel Administrativo</span>
-                      <p className="mt-1"><span className="text-cyan-400 font-bold">JWT_SECRET</span>=<span className="text-emerald-300">"secret_key_neuro_2026_jwt!"</span> <span className="text-slate-500 ml-4"># Chave para criptografar acessos admin</span></p>
+                      <p className="mt-1"><span className="text-cyan-400 font-bold">JWT_SECRET</span>=<span className="text-emerald-300">"gere_uma_chave_aleatoria_forte"</span> <span className="text-slate-500 ml-4"># Chave secreta exclusiva de produção</span></p>
                     </div>
                   </div>
 

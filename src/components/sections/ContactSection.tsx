@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageSquare, Phone, Mail, MapPin, Clock, Send, Map, CheckCircle2, X } from 'lucide-react';
+import { MessageSquare, Phone, Mail, MapPin, Clock, Send, Map, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { useSiteSettings } from '../../contexts/SiteSettingsContext';
 
 export default function ContactSection() {
@@ -12,11 +12,14 @@ export default function ContactSection() {
     mensagem: ''
   });
   const [showSuccess, setShowSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setShowSuccess(false);
+    setErrorMessage(null);
 
     try {
       const res = await fetch('/api/contact', {
@@ -27,34 +30,29 @@ export default function ContactSection() {
         body: JSON.stringify(formData)
       });
 
-      // Independente do status HTTP da rede (que pode falhar em ambiente de preview sem o PHP rodando no mesmo host),
-      // nós mantemos a experiência de sucesso do usuário e registramos no log local
-      if (res.ok) {
-        console.log('Mensagem de contato salva no banco de dados com sucesso.');
-      } else {
-        console.warn('Servidor respondeu com código de erro, simulando envio em cache.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(data?.error || 'Não foi possível enviar sua mensagem agora. Tente novamente ou fale conosco pelo WhatsApp.');
+        return;
       }
-    } catch (err) {
-      console.warn('Erro de rede ou ambiente local, operando sob redundância de cache:', err);
-    }
-    
-    // Mostra mensagem de sucesso de alto nível
-    setShowSuccess(true);
-    setIsSubmitting(false);
-    
-    // Reseta o formulário
-    setFormData({
-      nome: '',
-      email: '',
-      telefone: '',
-      servico: '',
-      mensagem: ''
-    });
 
-    // Esconde após 5 segundos
-    setTimeout(() => {
-      setShowSuccess(false);
-    }, 5000);
+      setShowSuccess(true);
+      setFormData({
+        nome: '',
+        email: '',
+        telefone: '',
+        servico: '',
+        mensagem: ''
+      });
+
+      setTimeout(() => {
+        setShowSuccess(false);
+      }, 5000);
+    } catch {
+      setErrorMessage('Falha de conexão ao enviar sua mensagem. Verifique sua internet ou entre em contato pelo WhatsApp.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -94,6 +92,19 @@ export default function ContactSection() {
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Error Alert */}
+            {errorMessage && (
+              <div className="mb-6 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5" />
+                  <span className="text-sm font-medium">{errorMessage}</span>
+                </div>
+                <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-600 hover:text-rose-900">
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             )}
 
@@ -171,9 +182,13 @@ export default function ContactSection() {
                 ></textarea>
               </div>
               
-              <button type="submit" className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-cyan-500/30 transition-all transform hover:-translate-y-0.5">
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full py-4 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-white font-bold flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-cyan-500/30 transition-all transform hover:-translate-y-0.5 disabled:opacity-70 disabled:cursor-not-allowed"
+              >
                 <Send className="w-5 h-5" />
-                <span>Enviar mensagem</span>
+                <span>{isSubmitting ? 'Enviando...' : 'Enviar mensagem'}</span>
               </button>
             </form>
           </div>

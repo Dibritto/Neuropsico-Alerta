@@ -1,47 +1,61 @@
 export interface CustomerData {
   name: string;
   email: string;
-  cpf: string;
-  phone: string;
+  cpf?: string;
+  phone?: string;
 }
 
-export interface PaymentResponse {
+export interface OrderItemPayload {
+  id: number | string;
+  quantity: number;
+}
+
+export interface OrderRegistrationResult {
   success: boolean;
-  paymentId?: string;
-  qrCodeUrl?: string;
-  qrCodeText?: string;
-  checkoutUrl?: string;
+  orders?: Array<{
+    pedido_id: string;
+    produto_nome: string;
+    valor: string;
+    status: string;
+    metodo_pagamento: string;
+  }>;
   error?: string;
 }
 
+/**
+ * Enquanto a integração oficial com o PagSeguro não estiver configurada no servidor,
+ * o checkout registra apenas pedidos pendentes no banco de dados (com preço conferido no servidor).
+ */
 export const pagSeguroService = {
-  /**
-   * Simula a criação de um pagamento via PIX na API do PagSeguro
-   */
-  async createPixPayment(total: number, customer: CustomerData): Promise<PaymentResponse> {
-    // Simula delay de rede para comunicação com a API
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
+  isGatewayConfigured: false,
+
+  async registerPendingOrder(
+    customer: CustomerData,
+    items: OrderItemPayload[],
+    metodoPagamento: 'A combinar' | 'PIX' | 'Cartão' = 'A combinar'
+  ): Promise<OrderRegistrationResult> {
+    const res = await fetch('/api/sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cliente_nome: customer.name,
+        cliente_email: customer.email,
+        produtos: items,
+        metodo_pagamento: metodoPagamento,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || `Erro ao registrar pedido (status ${res.status}).`,
+      };
+    }
+
     return {
       success: true,
-      paymentId: `PIX-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-      // QR Code genérico para simulação visual
-      qrCodeUrl: "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020126360014BR.GOV.BCB.PIX0114+5511999999999520400005303986540510.005802BR5916NeuropsicoAlerta6009SaoPaulo62070503***6304A1B2",
-      qrCodeText: "00020126360014BR.GOV.BCB.PIX0114+5511999999999520400005303986540510.005802BR5916NeuropsicoAlerta6009SaoPaulo62070503***6304A1B2"
+      orders: Array.isArray(data.vendas) ? data.vendas : [],
     };
   },
-
-  /**
-   * Simula a inicialização do Checkout Transparente do PagSeguro para Cartão de Crédito
-   */
-  async createCardCheckout(total: number, customer: CustomerData, items: any[]): Promise<PaymentResponse> {
-    // Simula delay de rede para criação da sessão de checkout
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    
-    return {
-      success: true,
-      paymentId: `CC-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-      checkoutUrl: "#" // Em um cenário real, retornaria a URL do lightbox ou token de sessão
-    };
-  }
 };

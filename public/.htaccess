@@ -19,6 +19,11 @@
   RewriteRule . /index.html [L]
 </IfModule>
 
+# Bloquear acesso direto a arquivos sensíveis (.env, .git, .sql, .log, JSON offline, includes internos)
+<FilesMatch "(^\.|^\.env|composer\.(json|lock)|package(-lock)?\.json|\.sql$|\.log$|produtos_offline\.json$|blog_offline\.json$|conteudo_inicial\.php$)">
+  Require all denied
+</FilesMatch>
+
 # Configurações Adicionais de Segurança e Compressão
 <IfModule mod_headers.c>
   # Prevenção simples de Sniffing e proteção de segurança
