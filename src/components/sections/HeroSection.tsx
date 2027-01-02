@@ -9,14 +9,17 @@ export default function HeroSection() {
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <div className="flex flex-col-reverse lg:grid lg:grid-cols-2 gap-12 items-center">
-          <div className="max-w-2xl text-center lg:text-left">
+          <div className="max-w-2xl min-w-0 w-full text-center lg:text-left">
             <div className="inline-flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-blue-50 border border-blue-100 text-blue-600 text-xs sm:text-sm font-medium mb-4 sm:mb-6">
               <Heart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Cuidado especializado para o desenvolvimento</span>
             </div>
             
-            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-800 mb-4 sm:mb-6 leading-[1.1]">
-              Transformando vidas através da <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-600">Neuropsicopedagogia</span>
+            <h1 className="text-[1.7rem] sm:text-4xl md:text-[2.75rem] lg:text-[2.5rem] xl:text-[3.15rem] font-extrabold tracking-tight text-slate-800 mb-4 sm:mb-6 leading-[1.18] break-words">
+              Transformando vidas através da{' '}
+              <span className="inline-block max-w-full break-words pb-1 text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-600">
+                Neuropsicopedagogia
+              </span>
             </h1>
             
             <p className="text-base sm:text-lg text-slate-600 mb-6 sm:mb-8 leading-relaxed">
