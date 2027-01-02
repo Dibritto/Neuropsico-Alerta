@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { PRODUCTS, Product } from '../data/products';
+import type { Product } from '../data/products';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
 
 export default function StorePage() {
@@ -13,7 +13,9 @@ export default function StorePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const [message, setMessage] = useState<string | null>(null);
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
@@ -30,89 +32,55 @@ export default function StorePage() {
 
   useEffect(() => {
     async function fetchProducts() {
-      // 1. Carregar do localStorage primeiro para reação instantânea de modificações
-      const savedProds = localStorage.getItem('neuro_products');
-      if (savedProds) {
-        try {
-          const parsed = JSON.parse(savedProds);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mapped = parsed.map((item: any) => {
-              let parsedBenefits = [];
-              if (item.beneficios) {
-                try {
-                  parsedBenefits = typeof item.beneficios === 'string' ? JSON.parse(item.beneficios) : item.beneficios;
-                } catch (pe) {
-                  parsedBenefits = [];
-                }
-              }
-              const badgesArr = item.tags 
-                ? (Array.isArray(item.tags) ? item.tags : item.tags.split(',').map((b: string) => b.trim())) 
-                : [];
-              return {
-                id: item.id.toString(),
-                titulo: item.titulo,
-                slug: item.slug,
-                categoria: item.categoria,
-                preco: item.preco,
-                tipo: item.tipo as 'E-book' | 'Jogo',
-                descricao: item.descricao,
-                imagem: item.imagem,
-                autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
-                tags: badgesArr,
-                beneficios: parsedBenefits
-              };
-            });
-            setProducts(mapped);
-          }
-        } catch (e) {
-          console.warn("Erro ao ler produtos do localStorage:", e);
-        }
-      }
-
-      // 2. Tentar atualizar via rede em segundo plano para paridade de banco remoto
+      setIsLoading(true);
+      setLoadError(null);
       try {
-        const res = await fetch('/api/products');
-        if (res.ok) {
-          const text = await res.text();
-          // Garante que é JSON de fato e não HTML de erro do Vite
-          if (text.trim().startsWith('[')) {
-            const data = JSON.parse(text);
-            if (Array.isArray(data) && data.length > 0) {
-              localStorage.setItem('neuro_products', JSON.stringify(data));
-              const mapped = data.map((item: any) => {
-                let parsedBenefits = [];
-                if (item.beneficios) {
-                  try {
-                    parsedBenefits = typeof item.beneficios === 'string' ? JSON.parse(item.beneficios) : item.beneficios;
-                  } catch (pe) {
-                    parsedBenefits = [];
-                  }
-                }
-                const badgesArr = item.tags 
-                  ? (Array.isArray(item.tags) ? item.tags : item.tags.split(',').map((b: string) => b.trim())) 
-                  : [];
-                return {
-                  id: item.id.toString(),
-                  titulo: item.titulo,
-                  slug: item.slug,
-                  categoria: item.categoria,
-                  preco: item.preco,
-                  tipo: item.tipo as 'E-book' | 'Jogo',
-                  descricao: item.descricao,
-                  imagem: item.imagem,
-                  autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
-                  tags: badgesArr,
-                  beneficios: parsedBenefits
-                };
-              });
-              setProducts(mapped);
-            }
-          }
+        const res = await fetch('/api/products', { cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
         }
-      } catch (err) {
-        console.warn('Falha remota ao obter produtos, usando cache:', err);
+        const text = await res.text();
+        if (!text.trim().startsWith('[')) {
+          throw new Error('Resposta inválida da API.');
+        }
+        const data = JSON.parse(text);
+        if (Array.isArray(data)) {
+          const mapped: Product[] = data.map((item: any) => {
+            let parsedBenefits = [];
+            if (item.beneficios) {
+              try {
+                parsedBenefits = typeof item.beneficios === 'string' ? JSON.parse(item.beneficios) : item.beneficios;
+              } catch {
+                parsedBenefits = [];
+              }
+            }
+            const badgesArr = item.tags
+              ? (Array.isArray(item.tags) ? item.tags : String(item.tags).split(',').map((b: string) => b.trim()).filter(Boolean))
+              : [];
+            return {
+              id: item.id.toString(),
+              titulo: item.titulo || '',
+              slug: item.slug || '',
+              categoria: item.categoria || '',
+              preco: item.preco || '',
+              tipo: item.tipo as 'E-book' | 'Jogo',
+              descricao: item.descricao || '',
+              imagem: item.imagem || '',
+              autor_nome: item.autor_nome || '',
+              autor_cargo: item.autor_cargo || '',
+              tags: badgesArr,
+              beneficios: parsedBenefits
+            };
+          });
+          setProducts(mapped);
+        } else {
+          setProducts([]);
+        }
+      } catch {
+        setProducts([]);
+        setLoadError('Não foi possível carregar os produtos do banco de dados no momento.');
+      } finally {
+        setIsLoading(false);
       }
     }
     fetchProducts();
@@ -237,15 +205,17 @@ export default function StorePage() {
                     </h3>
                     <p className="text-sm sm:text-base text-slate-600 mb-4 line-clamp-2 flex-grow">{product.descricao}</p>
                     
-                    <div 
-                      className="flex items-center gap-3 mb-6 hover:bg-cyan-50 p-2 rounded-xl transition-colors cursor-pointer group/author"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/perfil/admin'; }}
-                    >
-                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-xs shadow-sm group-hover/author:scale-110 transition-transform">
-                        {product.autor_nome?.charAt(0) || 'M'}
+                    {product.autor_nome && (
+                      <div 
+                        className="flex items-center gap-3 mb-6 hover:bg-cyan-50 p-2 rounded-xl transition-colors cursor-pointer group/author"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/perfil/admin'; }}
+                      >
+                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-xs shadow-sm group-hover/author:scale-110 transition-transform">
+                          {product.autor_nome.charAt(0).toUpperCase()}
+                        </div>
+                        <span className="text-xs font-medium text-slate-500 group-hover/author:text-cyan-700 transition-colors">{product.autor_nome}</span>
                       </div>
-                      <span className="text-xs font-medium text-slate-500 group-hover/author:text-cyan-700 transition-colors">{product.autor_nome || 'Dra. Marina Silva'}</span>
-                    </div>
+                    )}
                     
                     <div className="flex items-center justify-between mt-auto pt-6 border-t border-slate-100">
                       <span className="text-xl sm:text-2xl font-extrabold text-slate-800">
@@ -260,7 +230,7 @@ export default function StorePage() {
               ))
             ) : (
               <div className="col-span-1 sm:col-span-2 lg:col-span-3 py-12 text-center text-slate-500">
-                Nenhum produto encontrado.
+                {isLoading ? 'Carregando produtos do banco de dados...' : loadError || 'Nenhum produto encontrado.'}
               </div>
             )}
           </div>

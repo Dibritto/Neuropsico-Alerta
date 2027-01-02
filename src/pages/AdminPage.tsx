@@ -98,12 +98,14 @@ const ImageUploader = ({
   onChange,
   onError,
   label,
+  maxSize = 1024,
 }: {
   id: string;
   value: string;
   onChange: (val: string) => void;
   onError: (msg: string) => void;
   label: string;
+  maxSize?: number;
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const inputId = `file-upload-${id}`;
@@ -119,8 +121,8 @@ const ImageUploader = ({
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 1200;
-        const MAX_HEIGHT = 1200;
+        const MAX_WIDTH = maxSize;
+        const MAX_HEIGHT = maxSize;
         let width = img.width;
         let height = img.height;
 
@@ -134,11 +136,11 @@ const ImageUploader = ({
           height = MAX_HEIGHT;
         }
 
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = Math.round(width);
+        canvas.height = Math.round(height);
         const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/webp', 0.8);
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/webp', 0.78);
         onChange(dataUrl);
       };
       img.onerror = () => {
@@ -747,6 +749,10 @@ export default function AdminPage() {
 
   const handleUpdateSiteSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadErrors.site) {
+      showNotification('error', 'Recarregue as configurações do banco antes de salvar para evitar sobrescrever dados.');
+      return;
+    }
     setIsSaving(true);
     try {
       const res = await fetch('/api/admin/site-settings', {
@@ -777,6 +783,20 @@ export default function AdminPage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadErrors.perfil || !userProfile.id) {
+      showNotification('error', 'Perfil não foi carregado do banco de dados. Clique em "Tentar novamente" antes de salvar.');
+      return;
+    }
+    const trimmedName = String(userProfile.nome || '').trim();
+    if (!trimmedName) {
+      showNotification('error', 'O nome completo é obrigatório.');
+      return;
+    }
+    if (userProfile.password && String(userProfile.password).length < 6) {
+      showNotification('error', 'A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+
     const newLogs: string[] = [];
     const addLog = (msg: string) => {
       newLogs.push(`[${new Date().toLocaleTimeString('pt-BR')}] ${msg}`);
@@ -784,7 +804,7 @@ export default function AdminPage() {
     };
 
     const payload: Record<string, any> = {
-      nome: userProfile.nome || '',
+      nome: trimmedName,
       telefone: userProfile.telefone || '',
       avatar: userProfile.avatar || '',
       capa: userProfile.capa || '',
@@ -819,17 +839,26 @@ export default function AdminPage() {
         body: JSON.stringify(payload),
       });
       if (res.status === 401) return handleUnauthorized();
-      const responseData = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      const responseData = rawText ? parseJsonSafe(rawText) : {};
       addLog(`Status da API: ${res.status}`);
-      addLog(`Resposta da API: ${JSON.stringify(responseData)}`);
+      addLog(`Resposta da API: ${rawText ? JSON.stringify(responseData) : '(resposta vazia)'}`);
 
       if (!res.ok) {
-        showNotification('error', responseData?.error || `Falha ao atualizar perfil (HTTP ${res.status}).`);
+        const fallbackMsg =
+          res.status === 413
+            ? 'Imagens muito grandes para o servidor. Reduza o tamanho da imagem ou use uma URL externa.'
+            : `Falha ao atualizar perfil (HTTP ${res.status}).`;
+        showNotification('error', responseData?.error || fallbackMsg);
         return;
       }
 
+      if (responseData?.profile && typeof responseData.profile === 'object') {
+        setUserProfile({ ...responseData.profile, password: '' });
+      } else {
+        setUserProfile((prev: any) => ({ ...prev, password: '' }));
+      }
       showNotification('success', 'Perfil atualizado com sucesso no banco de dados!');
-      setUserProfile((prev: any) => ({ ...prev, password: '' }));
       await loadData();
     } catch (err: any) {
       addLog(`Exceção detectada: ${err?.message || 'erro desconhecido'}`);
@@ -841,7 +870,7 @@ export default function AdminPage() {
 
   const handleToggleSaleStatus = async (saleId: number, currentStatus: string) => {
     let nextStatus = 'Pago';
-    if (currentStatus === 'Pago' || currentStatus === 'Concluído') nextStatus = 'Cancelado';
+    if (currentStatus === 'Pago') nextStatus = 'Cancelado';
     else if (currentStatus === 'Cancelado') nextStatus = 'Pendente';
     else nextStatus = 'Pago';
 
@@ -1399,7 +1428,7 @@ export default function AdminPage() {
                           </tr>
                         ) : (
                           (activeMenu === 'Dashboard' ? filteredSales.slice(0, 5) : filteredSales).map((sale) => {
-                            const isPaid = sale.status === 'Pago' || sale.status === 'Concluído';
+                            const isPaid = sale.status === 'Pago';
                             const isPending = sale.status === 'Pendente';
                             return (
                               <tr key={sale.id} className="hover:bg-slate-700/30 transition-colors group">
@@ -2087,7 +2116,7 @@ export default function AdminPage() {
                           value={siteSettings.horario_funcionamento || ''}
                           onChange={(e) => setSiteSettings({ ...siteSettings, horario_funcionamento: e.target.value })}
                           className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-4 pl-12 pr-4 text-white focus:outline-none focus:border-cyan-500/50"
-                          placeholder="Segunda a Sexta: 08:00 às 18:00"
+                          placeholder="Horário de atendimento"
                         />
                       </div>
                     </div>
@@ -2095,7 +2124,7 @@ export default function AdminPage() {
                     <div className="pt-6 flex justify-end">
                       <button
                         type="submit"
-                        disabled={isSaving}
+                        disabled={isSaving || Boolean(loadErrors.site)}
                         className="px-10 py-4 bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black rounded-2xl flex items-center gap-3 shadow-xl shadow-cyan-500/20 disabled:opacity-50"
                       >
                         {isSaving ? (
@@ -2175,6 +2204,7 @@ export default function AdminPage() {
                           value={userProfile.avatar || ''}
                           onChange={(val) => setUserProfile({ ...userProfile, avatar: val })}
                           onError={(msg) => showNotification('error', msg)}
+                          maxSize={512}
                         />
                       </div>
                       <div className="md:col-span-2">
@@ -2184,6 +2214,7 @@ export default function AdminPage() {
                           value={userProfile.capa || ''}
                           onChange={(val) => setUserProfile({ ...userProfile, capa: val })}
                           onError={(msg) => showNotification('error', msg)}
+                          maxSize={1024}
                         />
                       </div>
                       <div className="space-y-2 md:col-span-2">
@@ -2253,7 +2284,7 @@ export default function AdminPage() {
                     <div className="pt-6 flex justify-end">
                       <button
                         type="submit"
-                        disabled={isSaving}
+                        disabled={isSaving || Boolean(loadErrors.perfil) || !userProfile.id}
                         className="px-8 py-4 bg-slate-700 hover:bg-slate-600 text-white font-bold rounded-2xl flex items-center gap-3 shadow-lg border border-slate-600 disabled:opacity-50"
                       >
                         {isSaving ? (

@@ -104,7 +104,6 @@ async function validateAuth(req: any, res: any, next: any) {
   
   try {
     const decoded: any = jwt.verify(token, JWT_SECRET);
-    console.log('Decoded token:', decoded);
     req.user = decoded;
     next();
   } catch (err) {
@@ -151,15 +150,15 @@ app.post('/api/auth/login', async (req, res) => {
     if (envAdminUser && envAdminPass && safeEqual(envAdminUser, username) && safeEqual(envAdminPass, password)) {
       const newHash = hashPasswordBcrypt(password);
       let userId: number;
-      let userName = 'Dra. Andreia Britto';
+      let userName = envAdminUser;
       if (rows.length > 0) {
         userId = rows[0].id;
         userName = rows[0].nome;
         await db.execute('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [newHash, userId]);
       } else {
         const [ins]: any = await db.execute(
-          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
-          [userName, envAdminUser, newHash, 'admin', 'Neuropsicopedagoga']
+          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel) VALUES (?, ?, ?, ?)',
+          [userName, envAdminUser, newHash, 'admin']
         );
         userId = ins.insertId;
       }
@@ -199,21 +198,12 @@ app.get('/api/site-settings', async (req, res) => {
     if (rows && rows[0]) {
       return res.json(rows[0]);
     }
-    // Criação sob demanda para resiliência total contra tabelas vazias
-    await db.execute(
-      'INSERT IGNORE INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-    );
-    const [retryRows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
-    if (retryRows && retryRows[0]) {
-      return res.json(retryRows[0]);
-    }
     return res.json({});
   } catch (err: any) {
     if (isDbConnectionError(err)) {
       isDbConnected = false;
       lastDbError = { code: err.code, message: err.message };
-      console.warn(`DB unavailable for /api/site-settings (${err.code}). Returning empty fallback.`);
+      console.warn(`DB unavailable for /api/site-settings (${err.code}).`);
       return res.json({});
     }
     console.error("Failed to get public site_settings in SQL:", err.message);
@@ -228,19 +218,26 @@ app.get('/api/admin/site-settings', validateAuth, async (req, res) => {
     if (rows && rows[0]) {
       return res.json(rows[0]);
     }
-    // Criação sob demanda para resiliência total contra tabelas vazias
-    await db.execute(
-      'INSERT IGNORE INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-    );
-    const [retryRows]: any = await db.execute('SELECT * FROM site_settings WHERE id = 1 LIMIT 1');
-    if (retryRows && retryRows[0]) {
-      return res.json(retryRows[0]);
-    }
-    return res.status(404).json({ error: 'Configurações do site não encontradas.' });
+    return res.json({
+      id: 1,
+      titulo_site: '',
+      nome_clinica: '',
+      nome_responsavel: '',
+      telefone: '',
+      whatsapp: '',
+      email: '',
+      endereco: '',
+      instagram: '',
+      facebook: '',
+      horario_funcionamento: ''
+    });
   } catch (err: any) {
-    console.error("Failed to get site_settings in SQL:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao obter configurações de administração.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("Failed to get site_settings in SQL:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao obter configurações de administração.' });
   }
 });
 
@@ -249,17 +246,40 @@ app.post('/api/admin/site-settings', validateAuth, async (req, res) => {
   try {
     const db = await getDb();
     await db.execute(
-      'UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, telefone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ?, horario_funcionamento = ? WHERE id = 1',
+      `INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         titulo_site = VALUES(titulo_site),
+         nome_clinica = VALUES(nome_clinica),
+         nome_responsavel = VALUES(nome_responsavel),
+         telefone = VALUES(telefone),
+         whatsapp = VALUES(whatsapp),
+         email = VALUES(email),
+         endereco = VALUES(endereco),
+         instagram = VALUES(instagram),
+         facebook = VALUES(facebook),
+         horario_funcionamento = VALUES(horario_funcionamento)`,
       [
-        input.titulo_site || '', input.nome_clinica || '', input.nome_responsavel || '',
-        input.telefone || '', input.whatsapp || '', input.email || '',
-        input.endereco || '', input.instagram || '', input.facebook || '', input.horario_funcionamento || 'Segunda a Sexta: 08:00 às 18:00'
+        String(input.titulo_site || '').trim(),
+        String(input.nome_clinica || '').trim(),
+        String(input.nome_responsavel || '').trim(),
+        String(input.telefone || '').trim(),
+        String(input.whatsapp || '').trim(),
+        String(input.email || '').trim(),
+        String(input.endereco || '').trim(),
+        String(input.instagram || '').trim(),
+        String(input.facebook || '').trim(),
+        String(input.horario_funcionamento || '').trim()
       ]
     );
     return res.json({ success: true, msg: 'Configurações do site atualizadas com sucesso!' });
   } catch (err: any) {
-    console.error("SQL update site settings failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao salvar as configurações.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    console.error("SQL update site settings failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao salvar as configurações.' });
   }
 });
 
@@ -341,13 +361,30 @@ app.get('/api/profile/:username', async (req, res) => {
 
 app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
   const input = req.body || {};
+  const userId = Number(req.user?.id);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(401).json({ error: 'Sessão inválida. Faça login novamente.' });
+  }
+
   try {
     const db = await getDb();
 
-    // Get old values for synchronization
-    const [oldRows]: any = await db.execute('SELECT nome, especialidade FROM usuarios WHERE id = ?', [req.user.id]);
-    const oldName = oldRows[0]?.nome;
-    const oldCargo = oldRows[0]?.especialidade;
+    const [oldRows]: any = await db.execute(
+      'SELECT id, nome, especialidade FROM usuarios WHERE id = ? LIMIT 1',
+      [userId]
+    );
+    if (!oldRows || oldRows.length === 0) {
+      return res.status(404).json({ error: 'Perfil não encontrado no banco de dados.' });
+    }
+    const oldName = String(oldRows[0].nome || '').trim();
+    const oldCargo = String(oldRows[0].especialidade || '').trim();
+
+    if (Object.prototype.hasOwnProperty.call(input, 'nome')) {
+      const nextNome = String(input.nome ?? '').trim();
+      if (!nextNome) {
+        return res.status(400).json({ error: 'O nome completo é obrigatório.' });
+      }
+    }
 
     const allowedFields = ['nome', 'avatar', 'capa', 'telefone', 'bio', 'especialidade', 'instagram', 'linkedin'];
     const fields: string[] = [];
@@ -355,50 +392,69 @@ app.post('/api/admin/profile', validateAuth, async (req: any, res) => {
 
     for (const field of allowedFields) {
       if (Object.prototype.hasOwnProperty.call(input, field)) {
-        fields.push(`${field} = ?`);
-        params.push(input[field]);
+        const val = input[field] == null ? '' : String(input[field]);
+        if ((field === 'avatar' || field === 'capa') && val !== '') {
+          const isAllowedImage = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/.test(val) || /^https?:\/\//i.test(val) || val.startsWith('/uploads/');
+          if (!isAllowedImage) {
+            return res.status(400).json({ error: `URL ou formato de imagem inválido para o campo ${field}.` });
+          }
+        }
+        fields.push(`\`${field}\` = ?`);
+        params.push(field === 'avatar' || field === 'capa' ? val.trim() : val.trim());
       }
     }
-    
+
     if (typeof input.password === 'string' && input.password.length > 0) {
-      fields.push("senha_hash = ?");
+      if (input.password.length < 6) {
+        return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      }
+      fields.push('`senha_hash` = ?');
       params.push(hashPasswordBcrypt(input.password));
     }
-    
+
     if (fields.length === 0) {
       return res.status(400).json({ error: 'Nenhum campo para atualizar.' });
     }
 
-    params.push(req.user.id);
-    const sql = `UPDATE usuarios SET ${fields.join(', ')} WHERE id = ?`;
-    
-    const [result]: any = await db.execute(sql, params);
-    
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ error: 'Perfil não encontrado para atualização.' });
+    params.push(userId);
+    await db.execute(`UPDATE usuarios SET ${fields.join(', ')} WHERE id = ?`, params);
+
+    // Sincroniza autor_nome / autor_cargo somente com os valores reais anteriores do banco
+    const nextName = Object.prototype.hasOwnProperty.call(input, 'nome') ? String(input.nome ?? '').trim() : oldName;
+    const nextCargo = Object.prototype.hasOwnProperty.call(input, 'especialidade') ? String(input.especialidade ?? '').trim() : oldCargo;
+
+    if (nextName && oldName && nextName !== oldName) {
+      await db.execute('UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
+      await db.execute('UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?', [nextName, oldName]);
+    }
+    if (nextCargo && oldCargo && nextCargo !== oldCargo) {
+      await db.execute('UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
+      await db.execute('UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?', [nextCargo, oldCargo]);
     }
 
-    // Sync if name or cargo changed
-    const oldAuthorNames = ['Dra. Marina Silva', 'NeuropsicoAlerta'];
-    const oldAuthorCargos = ['Neuropsicopedagoga', 'Equipe Clínica'];
+    const [updatedRows]: any = await db.execute(
+      'SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1',
+      [userId]
+    );
 
-    if (input.nome && oldName && input.nome !== oldName) {
-        for (const name of oldAuthorNames) {
-            await db.execute('UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?', [input.nome, name]);
-            await db.execute('UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?', [input.nome, name]);
-        }
-    }
-    if (input.especialidade && oldCargo && input.especialidade !== oldCargo) {
-        for (const cargo of oldAuthorCargos) {
-            await db.execute('UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?', [input.especialidade, cargo]);
-            await db.execute('UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?', [input.especialidade, cargo]);
-        }
-    }
-    
-    return res.json({ success: true, msg: 'Perfil atualizado com sucesso!' });
+    return res.json({
+      success: true,
+      msg: 'Perfil atualizado com sucesso!',
+      profile: updatedRows[0] || null
+    });
   } catch (err: any) {
-    console.error("SQL profile update failed:", err);
-    return res.status(500).json({ error: 'Erro de banco de dados ao salvar o perfil.', details: err.message });
+    if (isDbConnectionError(err)) {
+      isDbConnected = false;
+      return res.status(503).json({ error: 'Banco de dados indisponível no momento.' });
+    }
+    if (err?.code === 'ER_DATA_TOO_LONG' || err?.code === 'ER_NET_PACKET_TOO_LARGE') {
+      return res.status(413).json({ error: 'A imagem enviada é muito grande para o banco de dados. Reduza o tamanho da imagem ou use uma URL.' });
+    }
+    if (err?.code === 'ER_BAD_FIELD_ERROR') {
+      return res.status(500).json({ error: 'Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados.' });
+    }
+    console.error("SQL profile update failed:", err.message);
+    return res.status(500).json({ error: 'Erro de banco de dados ao salvar o perfil.' });
   }
 });
 
@@ -1118,39 +1174,16 @@ async function initDb() {
     // Seed default admin from environment variables (only when table is empty)
     const [users]: any = await db.execute('SELECT COUNT(*) as count FROM usuarios');
     if (users[0].count === 0) {
-      const seedUser = process.env.ADMIN_USER;
-      const seedPass = process.env.ADMIN_PASSWORD;
+      const seedUser = (process.env.ADMIN_USER || '').trim();
+      const seedPass = process.env.ADMIN_PASSWORD || '';
       if (seedUser && seedPass) {
         const passHash = hashPasswordBcrypt(seedPass);
         await db.execute(
-          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)',
-          ['Dra. Andreia Britto', seedUser, passHash, 'admin', 'Neuropsicopedagoga']
+          'INSERT INTO usuarios (nome, usuario, senha_hash, nivel) VALUES (?, ?, ?, ?)',
+          [seedUser, seedUser, passHash, 'admin']
         );
       } else {
         console.warn('No users found in usuarios table. Set ADMIN_USER and ADMIN_PASSWORD to seed an admin account.');
-      }
-    }
-
-    // Seed site settings
-    const [settings]: any = await db.execute('SELECT COUNT(*) as count FROM site_settings');
-    if (settings[0].count === 0) {
-      await db.execute(
-        'INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta', 'facebook.com/neuropsicoalerta', 'Segunda a Sexta: 08:00 às 18:00']
-      );
-    }
-
-    // Seed generic sales
-    const [salesCount]: any = await db.execute('SELECT COUNT(*) as count FROM vendas');
-    if (salesCount[0].count === 0) {
-      const sales = [
-        ['Ana Clara Oliveira', 'ana.clara@gmail.com', 1, 'Guia Prático: TDAH', 49.90, 'Pago', 'Cartão'],
-        ['Bruno Mendes', 'bruno.m@uol.com.br', 2, 'Atividades Dislexia', 39.90, 'Pago', 'PIX'],
-        ['Carla Souza', 'carla.psico@bol.com.br', 5, 'Jogo Memória Emoções', 89.90, 'Pendente', 'Boleto'],
-        ['Daniel Ferreira', 'daniel.f@gmail.com', 7, 'Trilha Atenção e Foco', 149.90, 'Pago', 'Cartão']
-      ];
-      for (const s of sales) {
-        await db.execute('INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)', s);
       }
     }
 

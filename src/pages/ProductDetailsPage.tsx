@@ -4,7 +4,7 @@ import { Link, useParams, Navigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { PRODUCTS, Product } from '../data/products';
+import type { Product } from '../data/products';
 import { useCart } from '../contexts/CartContext';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
 
@@ -23,83 +23,41 @@ export default function ProductDetailsPage() {
   const { id } = useParams();
   const { addToCart } = useCart();
   const { siteSettings } = useSiteSettings();
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     async function fetchProducts() {
-      // 1. Carregar do localStorage primeiro para reação instantânea
-      const savedProds = localStorage.getItem('neuro_products');
-      if (savedProds) {
-        try {
-          const parsed = JSON.parse(savedProds);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mapped = parsed.map((item: any) => {
-              let parsedBenefits = [];
-              if (item.beneficios) {
-                try {
-                  parsedBenefits = typeof item.beneficios === 'string' ? JSON.parse(item.beneficios) : item.beneficios;
-                } catch (pe) {
-                  parsedBenefits = [];
-                }
-              }
-              const badgesArr = item.tags 
-                ? (Array.isArray(item.tags) ? item.tags : item.tags.split(',').map((b: string) => b.trim())) 
-                : [];
-              return {
-                id: item.id.toString(),
-                titulo: item.titulo,
-                slug: item.slug,
-                categoria: item.categoria,
-                preco: item.preco,
-                tipo: item.tipo as 'E-book' | 'Jogo',
-                descricao: item.descricao,
-                imagem: item.imagem,
-                autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
-                tags: badgesArr,
-                beneficios: parsedBenefits
-              };
-            });
-            setProducts(mapped);
-          }
-        } catch (e) {
-          console.warn("Erro ao ler produtos do localStorage em detalhes:", e);
-        }
-      }
-
-      // 2. Tentar atualizar via rede em segundo plano para paridade de banco remoto
       try {
-        const res = await fetch('/api/products');
+        const res = await fetch('/api/products', { cache: 'no-store' });
         if (res.ok) {
           const text = await res.text();
           if (text.trim().startsWith('[')) {
             const data = JSON.parse(text);
-            if (Array.isArray(data) && data.length > 0) {
-              localStorage.setItem('neuro_products', JSON.stringify(data));
-              const mapped = data.map((item: any) => {
+            if (Array.isArray(data)) {
+              const mapped: Product[] = data.map((item: any) => {
                 let parsedBenefits = [];
                 if (item.beneficios) {
                   try {
                     parsedBenefits = typeof item.beneficios === 'string' ? JSON.parse(item.beneficios) : item.beneficios;
-                  } catch (pe) {
+                  } catch {
                     parsedBenefits = [];
                   }
                 }
-                const badgesArr = item.tags 
-                  ? (Array.isArray(item.tags) ? item.tags : item.tags.split(',').map((b: string) => b.trim())) 
+                const badgesArr = item.tags
+                  ? (Array.isArray(item.tags) ? item.tags : String(item.tags).split(',').map((b: string) => b.trim()).filter(Boolean))
                   : [];
                 return {
                   id: item.id.toString(),
-                  titulo: item.titulo,
-                  slug: item.slug,
-                  categoria: item.categoria,
-                  preco: item.preco,
+                  titulo: item.titulo || '',
+                  slug: item.slug || '',
+                  categoria: item.categoria || '',
+                  preco: item.preco || '',
                   tipo: item.tipo as 'E-book' | 'Jogo',
-                  descricao: item.descricao,
-                  imagem: item.imagem,
-                  autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
+                  descricao: item.descricao || '',
+                  imagem: item.imagem || '',
+                  autor_nome: item.autor_nome || '',
+                  autor_cargo: item.autor_cargo || '',
                   tags: badgesArr,
                   beneficios: parsedBenefits
                 };
@@ -109,7 +67,7 @@ export default function ProductDetailsPage() {
           }
         }
       } catch (err) {
-        console.warn('Falha remota ao obter produtos, usando cache:', err);
+        console.warn('Falha ao obter produtos do banco:', err);
       } finally {
         setIsLoading(false);
       }

@@ -114,7 +114,7 @@ function autoSeedDatabase($pdo, $jwt_secret) {
           `preco` VARCHAR(30) NOT NULL,
           `tipo` ENUM('E-book', 'Jogo') NOT NULL,
           `descricao` TEXT NOT NULL,
-          `imagem` VARCHAR(255) NOT NULL,
+          `imagem` LONGTEXT NOT NULL,
           `autor_nome` VARCHAR(100) NOT NULL,
           `autor_cargo` VARCHAR(100) NOT NULL,
           `tags` TEXT DEFAULT NULL,
@@ -129,7 +129,7 @@ function autoSeedDatabase($pdo, $jwt_secret) {
           `categoria` VARCHAR(150) NOT NULL,
           `data_publicacao` VARCHAR(50) NOT NULL,
           `tempo_leitura` VARCHAR(30) NOT NULL,
-          `imagem` VARCHAR(255) NOT NULL,
+          `imagem` LONGTEXT NOT NULL,
           `resumo` TEXT NOT NULL,
           `autor_nome` VARCHAR(100) NOT NULL,
           `autor_cargo` VARCHAR(100) NOT NULL,
@@ -164,6 +164,7 @@ function autoSeedDatabase($pdo, $jwt_secret) {
           `endereco` TEXT DEFAULT NULL,
           `instagram` VARCHAR(150) DEFAULT NULL,
           `facebook` VARCHAR(150) DEFAULT NULL,
+          `horario_funcionamento` VARCHAR(255) DEFAULT NULL,
           `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
@@ -243,6 +244,18 @@ function autoSeedDatabase($pdo, $jwt_secret) {
             @$pdo->exec("ALTER TABLE `mensagens` ADD COLUMN `lida` TINYINT(1) DEFAULT 0 AFTER `mensagem`");
         } catch (Exception $e) { /* ignore */ }
 
+        try {
+            @$pdo->exec("ALTER TABLE `site_settings` ADD COLUMN `horario_funcionamento` VARCHAR(255) DEFAULT NULL AFTER `facebook`");
+        } catch (Exception $e) { /* ignore */ }
+
+        try {
+            @$pdo->exec("ALTER TABLE `produtos` MODIFY COLUMN `imagem` LONGTEXT");
+        } catch (Exception $e) { /* ignore */ }
+
+        try {
+            @$pdo->exec("ALTER TABLE `blog_posts` MODIFY COLUMN `imagem` LONGTEXT");
+        } catch (Exception $e) { /* ignore */ }
+
         // 0. Popular usuário admin somente se vazio e se ADMIN_USER/ADMIN_PASSWORD estiverem configurados
         $stmtUsers = $pdo->query("SELECT COUNT(*) FROM usuarios");
         if ($stmtUsers->fetchColumn() == 0) {
@@ -250,232 +263,12 @@ function autoSeedDatabase($pdo, $jwt_secret) {
             $seedPass = getEnvVar('ADMIN_PASSWORD', '');
             if ($seedUser !== '' && $seedPass !== '') {
                 $pass_hash = password_hash($seedPass, PASSWORD_BCRYPT);
-                $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)")
-                    ->execute(['Dra. Andreia Britto', $seedUser, $pass_hash, 'admin', 'Neuropsicopedagoga']);
+                $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel) VALUES (?, ?, ?, ?)")
+                    ->execute([$seedUser, $seedUser, $pass_hash, 'admin']);
             }
         }
 
-        // 0B. Popular site_settings se vazio
-        $stmtSite = $pdo->query("SELECT COUNT(*) FROM site_settings");
-        if ($stmtSite->fetchColumn() == 0) {
-            $pdo->prepare("INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                ->execute([1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Marina Silva', '(11) 3333-4444', '(11) 99999-8888', 'contato@neuropsicoalerta.com.br', 'Rua das Flores, 123 - São Paulo/SP', '@neuropsicoalerta']);
-        }
-
-        // 0C. Popular vendas se vazio (Exemplos para o Dashboard)
-        $stmtVen = $pdo->query("SELECT COUNT(*) FROM vendas");
-        if ($stmtVen->fetchColumn() == 0) {
-            $vendas = [
-                ['Ana Clara Oliveira', 'ana.clara@gmail.com', 1, 'Guia Prático: TDAH', 49.90, 'Pago', 'Cartão'],
-                ['Bruno Mendes', 'bruno.m@uol.com.br', 2, 'Atividades Dislexia', 39.90, 'Pago', 'PIX'],
-                ['Carla Souza', 'carla.psico@bol.com.br', 5, 'Jogo Memória Emoções', 89.90, 'Pendente', 'Boleto'],
-                ['Daniel Ferreira', 'daniel.f@gmail.com', 7, 'Trilha Atenção e Foco', 149.90, 'Pago', 'Cartão']
-            ];
-            $stmtInsVen = $pdo->prepare("INSERT INTO vendas (cliente_nome, cliente_email, produto_id, produto_nome, valor, status, metodo_pagamento) VALUES (?, ?, ?, ?, ?, ?, ?)");
-            foreach ($vendas as $v) {
-                $stmtInsVen->execute($v);
-            }
-        }
-
-        // 1. Verificar se a tabela de produtos está vazia e popular
-        $stmtProd = $pdo->query("SELECT COUNT(*) FROM produtos");
-        if ($stmtProd->fetchColumn() == 0) {
-            $produtos = [
-                [
-                    'titulo' => 'Guia Prático: Entendendo e Apoiando Crianças com TDAH',
-                    'slug' => 'guia-pratico-tdah',
-                    'categoria' => 'TDAH',
-                    'preco' => 'R$ 49,90',
-                    'tipo' => 'E-book',
-                    'descricao' => 'Estratégias validadas pela neuropsicopedagogia para ajudar crianças com TDAH a desenvolverem foco e organização no dia a dia.',
-                    'imagem' => 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'tags' => 'Novo,Para Pais',
-                    'beneficios' => '[{"text":"Estratégias práticas para melhorar o foco e a atenção"},{"text":"Rotinas adaptadas para a realidade familiar"},{"text":"Apoio no desenvolvimento da inteligência emocional"},{"text":"Técnicas para lidar com a impulsividade"}]'
-                ],
-                [
-                    'titulo' => 'Atividades Lúdicas para Dislexia',
-                    'slug' => 'atividades-ludicas-dislexia',
-                    'categoria' => 'Dislexia',
-                    'preco' => 'R$ 39,90',
-                    'tipo' => 'E-book',
-                    'descricao' => 'Um caderno de atividades prontas para imprimir que auxiliam no processo de leitura e escrita de crianças com dislexia.',
-                    'imagem' => 'https://images.unsplash.com/photo-1512820790803-83ca734da794?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'tags' => 'Mais Vendido,6-12 anos',
-                    'beneficios' => '[{"text":"Exercícios focados em consciência fonológica"},{"text":"Atividades lúdicas que não parecem lição de casa"},{"text":"Estímulo à memória visual e auditiva"},{"text":"Material pronto para impressão e uso imediato"}]'
-                ],
-                [
-                    'titulo' => 'Rotinas Visuais para Autismo (TEA)',
-                    'slug' => 'rotinas-visuais-tea',
-                    'categoria' => 'Autismo',
-                    'preco' => 'Grátis',
-                    'tipo' => 'E-book',
-                    'descricao' => 'Material gratuito com cards visuais para estruturar a rotina de crianças no espectro autista, reduzindo a ansiedade.',
-                    'imagem' => 'https://images.unsplash.com/photo-1516627145497-ae6968895b74?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'tags' => 'Grátis,Material de Apoio',
-                    'beneficios' => '[{"text":"Redução da ansiedade e previsibilidade"},{"text":"Mais de 50 cards visuais de atividades diárias"},{"text":"Facilita a comunicação e a transição entre tarefas"},{"text":"Promove a autonomia e independência da criança"}]'
-                ],
-                [
-                    'titulo' => 'Desenvolvimento Cognitivo na Primeira Infância',
-                    'slug' => 'desenvolvimento-cognitivo-infancia',
-                    'categoria' => 'Desenvolvimento Cognitivo',
-                    'preco' => 'R$ 29,90',
-                    'tipo' => 'E-book',
-                    'descricao' => 'Como estimular o cérebro do seu bebê nos primeiros anos de vida através de brincadeiras simples e afeto.',
-                    'imagem' => 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'tags' => '0-5 anos',
-                    'beneficios' => '[{"text":"Entenda os marcos do desenvolvimento infantil"},{"text":"Brincadeiras que fortalecem o vínculo afetivo"},{"text":"Estímulos adequados para cada fase (0 a 5 anos)"},{"text":"Prevenção de atrasos no desenvolvimento"}]'
-                ],
-                [
-                    'titulo' => 'Jogo da Memória das Emoções',
-                    'slug' => 'jogo-memoria-emocoes',
-                    'categoria' => 'Inteligência Emocional',
-                    'preco' => 'R$ 89,90',
-                    'tipo' => 'Jogo',
-                    'descricao' => 'Jogo de cartas resistente para ajudar crianças a identificar, nomear e expressar seus sentimentos de forma saudável.',
-                    'imagem' => 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'NeuropsicoAlerta',
-                    'autor_cargo' => 'Equipe Clínica',
-                    'tags' => 'Novo,4+ anos',
-                    'beneficios' => '[{"text":"Desenvolve a inteligência emocional brincando"},{"text":"Ajuda a criança a nomear e expressar sentimentos"},{"text":"Treina a memória visual e a atenção"},{"text":"Material resistente e durável, ideal para crianças"}]'
-                ],
-                [
-                    'titulo' => 'Quebra-cabeça Silábico',
-                    'slug' => 'quebra-cabeca-silabico',
-                    'categoria' => 'Alfabetização',
-                    'preco' => 'R$ 119,90',
-                    'tipo' => 'Jogo',
-                    'descricao' => 'Peças de madeira com sílabas e imagens para estimular a consciência fonológica e a leitura inicial.',
-                    'imagem' => 'https://images.unsplash.com/photo-1503454537195-1dcabb73ffb9?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'NeuropsicoAlerta',
-                    'autor_cargo' => 'Equipe Clínica',
-                    'tags' => '6-8 anos',
-                    'beneficios' => '[{"text":"Estimula a consciência fonológica"},{"text":"Facilita o processo de alfabetização"},{"text":"Desenvolve a coordenação motora fina"},{"text":"Peças em madeira reflorestada de alta qualidade"}]'
-                ],
-                [
-                    'titulo' => 'Trilha da Atenção e Foco',
-                    'slug' => 'trilha-atencao-foco',
-                    'categoria' => 'TDAH',
-                    'preco' => 'R$ 149,90',
-                    'tipo' => 'Jogo',
-                    'descricao' => 'Jogo de tabuleiro dinâmico focado em treinar o controle inibitório, atenção sustentada e memória de trabalho.',
-                    'imagem' => 'https://images.unsplash.com/photo-1606092195730-5d7b9af1efc5?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'NeuropsicoAlerta',
-                    'autor_cargo' => 'Equipe Clínica',
-                    'tags' => 'Mais Vendido,7+ anos',
-                    'beneficios' => '[{"text":"Treino intensivo de atenção sustentada"},{"text":"Desenvolve o controle inibitório (freio comportamental)"},{"text":"Estimula a memória de trabalho"},{"text":"Divertido para jogar em família ou no consultório"}]'
-                ],
-                [
-                    'titulo' => 'Cartas de Habilidades Sociais',
-                    'slug' => 'cartas-habilidades-sociais',
-                    'categoria' => 'Autismo',
-                    'preco' => 'R$ 79,90',
-                    'tipo' => 'Jogo',
-                    'descricao' => 'Situações do cotidiano ilustradas para treinar respostas sociais, empatia e resolução de conflitos.',
-                    'imagem' => 'https://images.unsplash.com/photo-1576633587382-13ddf37a1fc1?q=80&w=1000&auto=format&fit=crop',
-                    'autor_nome' => 'NeuropsicoAlerta',
-                    'autor_cargo' => 'Equipe Clínica',
-                    'tags' => '8+ anos',
-                    'beneficios' => '[{"text":"Treino prático de empatia e leitura social"},{"text":"Ensina a resolver conflitos de forma assertiva"},{"text":"Prepara a criança para situações reais do dia a dia"},{"text":"Ótimo recurso para terapeutas e pais"}]'
-                ]
-            ];
-            
-            $stmtInsert = $pdo->prepare("INSERT INTO produtos (titulo, slug, categoria, preco, tipo, descricao, imagem, autor_nome, autor_cargo, tags, beneficios) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            foreach ($produtos as $p) {
-                $stmtInsert->execute([$p['titulo'], $p['slug'], $p['categoria'], $p['preco'], $p['tipo'], $p['descricao'], $p['imagem'], $p['autor_nome'], $p['autor_cargo'], $p['tags'], $p['beneficios']]);
-            }
-        }
-
-        // 2. Verificar se a tabela de blog_posts está vazia e popular
-        $stmtBlog = $pdo->query("SELECT COUNT(*) FROM blog_posts");
-        if ($stmtBlog->fetchColumn() == 0) {
-            $posts = [
-                [
-                    'titulo' => 'Como identificar sinais de TDAH na primeira infância',
-                    'slug' => 'sinais-tdah-primeira-infancia',
-                    'categoria' => 'TDAH',
-                    'data_publicacao' => '15 Mai 2026',
-                    'tempo_leitura' => '5 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Aprenda a observar os comportamentos que podem indicar Transtorno de Déficit de Atenção e Hiperatividade em crianças pequenas.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => "O Transtorno do Déficit de Atenção com Hiperatividade (TDAH) é um transtorno neurobiológico, de causas genéticas, que aparece na infância e frequentemente acompanha o indivíduo por toda a sua vida.\n\n### Principais Sinais de Atenção:\n1. **Agitação física extrema**: Dificuldade para ficar sentado na aula ou à mesa de refeição.\n2. **Impulsividade exacerbada**: Atitudes precipitadas, sem freio ou noção de perigo físico imediato.\n3. **Dificuldade de Foco sustentável**: Não termina tarefas ou se distrai ao mínimo ruído ambiente."
-                ],
-                [
-                    'titulo' => 'Dislexia não é falta de inteligência: Entenda o transtorno',
-                    'slug' => 'dislexia-nao-e-falta-de-inteligencia',
-                    'categoria' => 'Dislexia',
-                    'data_publicacao' => '10 Mai 2026',
-                    'tempo_leitura' => '7 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Desmistificando a dislexia e mostrando como o apoio correto pode transformar a jornada escolar da criança.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => 'A dislexia de desenvolvimento é uma alteração neurobiológica caracterizada pela dificuldade no reconhecimento preciso das palavras, soletração e decodificação de grafemas em fonemas.'
-                ],
-                [
-                    'titulo' => '5 brincadeiras para estimular o desenvolvimento cognitivo',
-                    'slug' => 'brincadeiras-desenvolvimento-cognitivo',
-                    'categoria' => 'Desenvolvimento Cognitivo',
-                    'data_publicacao' => '02 Mai 2026',
-                    'tempo_leitura' => '4 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Atividades simples e divertidas que você pode fazer em casa para ajudar no desenvolvimento cerebral do seu filho.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => 'Brincar é a forma primordial pela qual a criança se comunica e compreende o mundo físico e social à sua volta. Atividades com jogos lúdicos fortalecem conexões neurais vitais.'
-                ],
-                [
-                    'titulo' => 'A importância da rotina para crianças atípicas',
-                    'slug' => 'importancia-rotina-criancas-atipicas',
-                    'categoria' => 'Dicas para Pais',
-                    'data_publicacao' => '28 Abr 2026',
-                    'tempo_leitura' => '6 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1516627145497-ae6968895b74?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Como estruturar o dia a dia pode reduzir a ansiedade e melhorar o aprendizado de crianças com necessidades específicas.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => 'A rotina gera previsibilidade. Para o neurodesenvolvimento de crianças autistas, a estabilidade das tarefas reduz o estresse cortical e melhora consideravelmente o engajamento socioemocional.'
-                ],
-                [
-                    'titulo' => 'Estratégias de leitura para crianças com Dislexia',
-                    'slug' => 'estrategias-leitura-dislexia',
-                    'categoria' => 'Dislexia',
-                    'data_publicacao' => '20 Abr 2026',
-                    'tempo_leitura' => '8 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1512820790803-83ca734da794?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Métodos práticos e acolhedores para incentivar o hábito da leitura em crianças que enfrentam desafios com as palavras.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => 'Utilizar suportes visuais coloridos e cartões silábicos ajuda a engajar canais sensoriais alternativos na alfabetização.'
-                ],
-                [
-                    'titulo' => 'Como lidar com a frustração escolar',
-                    'slug' => 'como-lidar-frustracao-escolar',
-                    'categoria' => 'Dicas para Pais',
-                    'data_publicacao' => '15 Abr 2026',
-                    'tempo_leitura' => '5 min',
-                    'imagem' => 'https://images.unsplash.com/photo-1503454537195-1dcabb73ffb9?q=80&w=1000&auto=format&fit=crop',
-                    'resumo' => 'Apoio emocional e prático para momentos em que a criança se sente desmotivada com os estudos e tarefas de casa.',
-                    'autor_nome' => 'Dra. Marina Silva',
-                    'autor_cargo' => 'Neuropsicopedagoga',
-                    'conteudo' => 'Dificuldades escolares podem drenar a autoestima da criança. Apoiar os pequenos com empatia e técnica corretiva altera seu comportamento e resiliência psicológica frente aos desafios.'
-                ]
-            ];
-
-            $stmtInsert = $pdo->prepare("INSERT INTO blog_posts (titulo, slug, categoria, data_publicacao, tempo_leitura, imagem, resumo, autor_nome, autor_cargo, conteudo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            foreach ($posts as $post) {
-                $stmtInsert->execute([$post['titulo'], $post['slug'], $post['categoria'], $post['data_publicacao'], $post['tempo_leitura'], $post['imagem'], $post['resumo'], $post['autor_nome'], $post['autor_cargo'], $post['conteudo']]);
-            }
-        }
+        // Sem seed de dados fictícios: todo conteúdo deve vir exclusivamente do banco real.
     } catch (Exception $e) {
         // Ignora erros graciosamente para não impactar chamadas subsequentes
     }
@@ -524,202 +317,7 @@ function checkDbConnection() {
     }
 }
 
-// -------------------------------------------------------------------------
-// 4B. Armazenamento e Contingência Resiliente Local JSON (Modo Offline)
-// -------------------------------------------------------------------------
-define('PRODUCTS_JSON_FILE', __DIR__ . '/produtos_offline.json');
-define('BLOG_JSON_FILE', __DIR__ . '/blog_offline.json');
-
-function getDefaultProducts() {
-    return [
-        [
-            'id' => 1,
-            'titulo' => 'Guia Prático: Entendendo e Apoiando Crianças com TDAH',
-            'slug' => 'guia-pratico-tdah',
-            'categoria' => 'TDAH',
-            'preco' => 'R$ 49,90',
-            'tipo' => 'E-book',
-            'descricao' => 'Estratégias validadas pela neuropsicopedagogia para ajudar crianças com TDAH a desenvolverem foco e organização no dia a dia.',
-            'imagem' => 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'tags' => 'Novo,Para Pais',
-            'beneficios' => '[{"text":"Estratégias práticas para melhorar o foco e a atenção"},{"text":"Rotinas adaptadas para a realidade familiar"},{"text":"Apoio no desenvolvimento da inteligência emocional"},{"text":"Técnicas para lidar com a impulsividade"}]'
-        ],
-        [
-            'id' => 2,
-            'titulo' => 'Atividades Lúdicas para Dislexia',
-            'slug' => 'atividades-ludicas-dislexia',
-            'categoria' => 'Dislexia',
-            'preco' => 'R$ 39,90',
-            'tipo' => 'E-book',
-            'descricao' => 'Um caderno de atividades prontas para imprimir que auxiliam no processo de leitura e escrita de crianças com dislexia.',
-            'imagem' => 'https://images.unsplash.com/photo-1512820790803-83ca734da794?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'tags' => 'Mais Vendido,6-12 anos',
-            'beneficios' => '[{"text":"Exercícios focados em consciência fonológica"},{"text":"Atividades lúdicas que não parecem lição de casa"},{"text":"Estímulo à memória visual e auditiva"},{"text":"Material pronto para impressão e uso imediato"}]'
-        ],
-        [
-            'id' => 3,
-            'titulo' => 'Rotinas Visuais para Autismo (TEA)',
-            'slug' => 'rotinas-visuais-tea',
-            'categoria' => 'Autismo',
-            'preco' => 'Grátis',
-            'tipo' => 'E-book',
-            'descricao' => 'Material gratuito com cards visuais para estruturar a rotina de crianças no espectro autista, reduzindo a ansiedade.',
-            'imagem' => 'https://images.unsplash.com/photo-1516627145497-ae6968895b74?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'tags' => 'Grátis,Material de Apoio',
-            'beneficios' => '[{"text":"Redução da ansiedade e previsibilidade"},{"text":"Mais de 50 cards visuais de atividades diárias"},{"text":"Facilita a comunicação e a transição entre tarefas"},{"text":"Promove a autonomia e independência da criança"}]'
-        ],
-        [
-            'id' => 4,
-            'titulo' => 'Desenvolvimento Cognitivo na Primeira Infância',
-            'slug' => 'desenvolvimento-cognitivo-infancia',
-            'categoria' => 'Desenvolvimento Cognitivo',
-            'preco' => 'R$ 29,90',
-            'tipo' => 'E-book',
-            'descricao' => 'Como estimular o cérebro do seu bebê nos primeiros anos de vida através de brincadeiras simples e afeto.',
-            'imagem' => 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'tags' => '0-5 anos',
-            'beneficios' => '[{"text":"Entenda os marcos do desenvolvimento infantil"},{"text":"Brincadeiras que fortalecem o vínculo afetivo"},{"text":"Estímulos adequados para cada fase (0 a 5 anos)"},{"text":"Prevenção de atrasos no desenvolvimento"}]'
-        ],
-        [
-            'id' => 5,
-            'titulo' => 'Jogo da Memória das Emoções',
-            'slug' => 'jogo-memoria-emocoes',
-            'categoria' => 'Inteligência Emocional',
-            'preco' => 'R$ 89,90',
-            'tipo' => 'Jogo',
-            'descricao' => 'Jogo de cartas resistente para ajudar crianças a identificar, nomear e expressar seus sentimentos de forma saudável.',
-            'imagem' => 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'NeuropsicoAlerta',
-            'autor_cargo' => 'Equipe Clínica',
-            'tags' => 'Novo,4+ anos',
-            'beneficios' => '[{"text":"Desenvolve a inteligência emocional brincando"},{"text":"Ajuda a criança a nomear e expressar sentimentos"},{"text":"Treina a memória visual e a atenção"},{"text":"Material resistente e durável, ideal para crianças"}]'
-        ],
-        [
-            'id' => 6,
-            'titulo' => 'Quebra-cabeça Silábico',
-            'slug' => 'quebra-cabeca-silabico',
-            'categoria' => 'Alfabetização',
-            'preco' => 'R$ 119,90',
-            'tipo' => 'Jogo',
-            'descricao' => 'Peças de madeira com sílabas e imagens para estimular a consciência fonológica e a leitura inicial.',
-            'imagem' => 'https://images.unsplash.com/photo-1503454537195-1dcabb73ffb9?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'NeuropsicoAlerta',
-            'autor_cargo' => 'Equipe Clínica',
-            'tags' => '6-8 anos',
-            'beneficios' => '[{"text":"Estimula a consciência fonológica"},{"text":"Facilita o processo de alfabetização"},{"text":"Desenvolve a coordenação motora fina"},{"text":"Peças em madeira reflorestada de alta qualidade"}]'
-        ],
-        [
-            'id' => 7,
-            'titulo' => 'Trilha da Atenção e Foco',
-            'slug' => 'trilha-atencao-foco',
-            'categoria' => 'TDAH',
-            'preco' => 'R$ 149,90',
-            'tipo' => 'Jogo',
-            'descricao' => 'Jogo de tabuleiro dinâmico focado em treinar o controle inibitório, atenção sustentada e memória de trabalho.',
-            'imagem' => 'https://images.unsplash.com/photo-1606092195730-5d7b9af1efc5?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'NeuropsicoAlerta',
-            'autor_cargo' => 'Equipe Clínica',
-            'tags' => 'Mais Vendido,7+ anos',
-            'beneficios' => '[{"text":"Treino intensivo de atenção sustentada"},{"text":"Desenvolve o controle inibitório (freio comportamental)"},{"text":"Estimula a memória de trabalho"},{"text":"Divertido para jogar em família ou no consultório"}]'
-        ],
-        [
-            'id' => 8,
-            'titulo' => 'Cartas de Habilidades Sociais',
-            'slug' => 'cartas-habilidades-sociais',
-            'categoria' => 'Autismo',
-            'preco' => 'R$ 79,90',
-            'tipo' => 'Jogo',
-            'descricao' => 'Situações do cotidiano ilustradas para treinar respostas sociais, empatia e resolução de conflitos.',
-            'imagem' => 'https://images.unsplash.com/photo-1576633587382-13ddf37a1fc1?q=80&w=1000&auto=format&fit=crop',
-            'autor_nome' => 'NeuropsicoAlerta',
-            'autor_cargo' => 'Equipe Clínica',
-            'tags' => '8+ anos',
-            'beneficios' => '[{"text":"Treino prático de empatia e leitura social"},{"text":"Ensina a resolver conflitos de forma assertiva"},{"text":"Prepara a criança para situações reais do dia a dia"},{"text":"Ótimo recurso para terapeutas e pais"}]'
-        ]
-    ];
-}
-
-function getDefaultBlogs() {
-    return [
-        [
-            'id' => 1,
-            'titulo' => 'Como identificar sinais de TDAH na primeira infância',
-            'slug' => 'sinais-tdah-primeira-infancia',
-            'categoria' => 'TDAH',
-            'data_publicacao' => '15 Mai 2026',
-            'tempo_leitura' => '5 min',
-            'imagem' => 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=1000&auto=format&fit=crop',
-            'resumo' => 'Aprenda a observar os comportamentos que podem indicar Transtorno de Déficit de Atenção e Hiperatividade em crianças pequenas.',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'conteudo' => "O Transtorno do Déficit de Atenção com Hiperatividade (TDAH) é um transtorno neurobiológico, de causas genéticas, que aparece na infância e frequentemente acompanha o indivíduo por toda a sua vida.\n\n### Principais Sinais de Atenção:\n1. **Agitação física extrema**: Dificuldade para ficar sentado na aula ou à mesa de refeição.\n2. **Impulsividade exacerbada**: Atitudes precipitadas, sem freio ou noção de perigo físico imediato.\n3. **Dificuldade de Foco sustentável**: Não termina tarefas ou se distrai ao mínimo ruído ambiente."
-        ],
-        [
-            'id' => 2,
-            'titulo' => 'Dislexia não é falta de inteligência: Entenda o transtorno',
-            'slug' => 'dislexia-nao-e-falta-de-inteligencia',
-            'categoria' => 'Dislexia',
-            'data_publicacao' => '10 Mai 2026',
-            'tempo_leitura' => '7 min',
-            'imagem' => 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?q=80&w=1000&auto=format&fit=crop',
-            'resumo' => 'Desmistificando a dislexia e mostrando como o apoio correto pode transformar a jornada escolar da criança.',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'conteudo' => 'A dislexia de desenvolvimento é uma alteração neurobiológica caracterizada pela dificuldade no reconhecimento preciso das palavras, soletração e decodificação de grafemas em fonemas.'
-        ],
-        [
-            'id' => 3,
-            'titulo' => '5 brincadeiras para estimular o desenvolvimento cognitivo',
-            'slug' => 'brincadeiras-desenvolvimento-cognitivo',
-            'categoria' => 'Desenvolvimento Cognitivo',
-            'data_publicacao' => '02 Mai 2026',
-            'tempo_leitura' => '4 min',
-            'imagem' => 'https://images.unsplash.com/photo-1587654780291-39c9404d746b?q=80&w=1000&auto=format&fit=crop',
-            'resumo' => 'Atividades simples e divertidas que você pode fazer em casa para ajudar no desenvolvimento cerebral do seu filho.',
-            'autor_nome' => 'Dra. Marina Silva',
-            'autor_cargo' => 'Neuropsicopedagoga',
-            'conteudo' => 'Brincar é a forma primordial pela qual a criança se comunica e compreende o mundo físico e social à sua volta. Atividades com jogos lúdicos fortalecem conexões neurais vitais.'
-        ]
-    ];
-}
-
-function loadProductsFromJson() {
-    if (!file_exists(PRODUCTS_JSON_FILE)) {
-        $default = getDefaultProducts();
-        file_put_contents(PRODUCTS_JSON_FILE, json_encode($default, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        return $default;
-    }
-    $content = file_get_contents(PRODUCTS_JSON_FILE);
-    $data = json_decode($content, true);
-    return is_array($data) ? $data : getDefaultProducts();
-}
-
-function saveProductsToJson($data) {
-    file_put_contents(PRODUCTS_JSON_FILE, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-}
-
-function loadBlogFromJson() {
-    if (!file_exists(BLOG_JSON_FILE)) {
-        $default = getDefaultBlogs();
-        file_put_contents(BLOG_JSON_FILE, json_encode($default, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        return $default;
-    }
-    $content = file_get_contents(BLOG_JSON_FILE);
-    $data = json_decode($content, true);
-    return is_array($data) ? $data : getDefaultBlogs();
-}
-
-function saveBlogToJson($data) {
-    file_put_contents(BLOG_JSON_FILE, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-}
+// Contingência JSON offline e dados fictícios removidos: todos os dados vêm exclusivamente do MySQL.
 
 // -------------------------------------------------------------------------
 // 5. Autenticação JWT e Paridade Criptográfica (Node / PHP)
@@ -863,10 +461,10 @@ if ($route === '/api/auth/login' && $method === 'POST') {
                 $uid = $db_user_data['id'];
                 $uname = $db_user_data['nome'];
             } else {
-                $ins = $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel, especialidade) VALUES (?, ?, ?, ?, ?)");
-                $ins->execute(['Dra. Andreia Britto', $envAdminUser, $newHash, 'admin', 'Neuropsicopedagoga']);
+                $ins = $pdo->prepare("INSERT INTO usuarios (nome, usuario, senha_hash, nivel) VALUES (?, ?, ?, ?)");
+                $ins->execute([$envAdminUser, $envAdminUser, $newHash, 'admin']);
                 $uid = $pdo->lastInsertId();
-                $uname = 'Dra. Andreia Britto';
+                $uname = $envAdminUser;
             }
             $token = generateJWT($uid, $envAdminUser, $jwt_secret);
             sendResponse(200, [
@@ -1448,7 +1046,19 @@ if ($route === '/api/admin/site-settings' && $method === 'GET') {
     $stmt = $pdo->query("SELECT * FROM site_settings WHERE id = 1 LIMIT 1");
     $row = $stmt->fetch();
     if (!$row) {
-        sendResponse(404, ["error" => "Configurações do site não encontradas."]);
+        sendResponse(200, [
+            "id" => 1,
+            "titulo_site" => "",
+            "nome_clinica" => "",
+            "nome_responsavel" => "",
+            "telefone" => "",
+            "whatsapp" => "",
+            "email" => "",
+            "endereco" => "",
+            "instagram" => "",
+            "facebook" => "",
+            "horario_funcionamento" => ""
+        ]);
     }
     sendResponse(200, $row);
 }
@@ -1456,20 +1066,47 @@ if ($route === '/api/admin/site-settings' && $method === 'GET') {
 if ($route === '/api/admin/site-settings' && $method === 'POST') {
     $user_data = validateAuth($jwt_secret);
     checkDbConnection();
-    $input = json_decode(file_get_contents('php://input'), true);
+    $rawBody = file_get_contents('php://input');
+    $input = json_decode($rawBody, true);
     if (!is_array($input)) {
-        sendResponse(400, ["error" => "Dados inválidos."]);
+        sendResponse(400, ["error" => "Dados inválidos enviados para configurações."]);
     }
 
-    $stmt = $pdo->prepare("UPDATE site_settings SET titulo_site = ?, nome_clinica = ?, nome_responsavel = ?, telefone = ?, whatsapp = ?, email = ?, endereco = ?, instagram = ?, facebook = ?, horario_funcionamento = ? WHERE id = 1");
-    $stmt->execute([
-        $input['titulo_site'] ?? '', $input['nome_clinica'] ?? '', $input['nome_responsavel'] ?? '',
-        $input['telefone'] ?? '', $input['whatsapp'] ?? '', $input['email'] ?? '',
-        $input['endereco'] ?? '', $input['instagram'] ?? '', $input['facebook'] ?? '',
-        $input['horario_funcionamento'] ?? 'Segunda a Sexta: 08:00 às 18:00'
-    ]);
-
-    sendResponse(200, ["success" => true, "msg" => "Configurações do site atualizadas com sucesso!"]);
+    try {
+        $stmt = $pdo->prepare(
+            "INSERT INTO site_settings (id, titulo_site, nome_clinica, nome_responsavel, telefone, whatsapp, email, endereco, instagram, facebook, horario_funcionamento)
+             VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               titulo_site = VALUES(titulo_site),
+               nome_clinica = VALUES(nome_clinica),
+               nome_responsavel = VALUES(nome_responsavel),
+               telefone = VALUES(telefone),
+               whatsapp = VALUES(whatsapp),
+               email = VALUES(email),
+               endereco = VALUES(endereco),
+               instagram = VALUES(instagram),
+               facebook = VALUES(facebook),
+               horario_funcionamento = VALUES(horario_funcionamento)"
+        );
+        $stmt->execute([
+            trim((string)($input['titulo_site'] ?? '')),
+            trim((string)($input['nome_clinica'] ?? '')),
+            trim((string)($input['nome_responsavel'] ?? '')),
+            trim((string)($input['telefone'] ?? '')),
+            trim((string)($input['whatsapp'] ?? '')),
+            trim((string)($input['email'] ?? '')),
+            trim((string)($input['endereco'] ?? '')),
+            trim((string)($input['instagram'] ?? '')),
+            trim((string)($input['facebook'] ?? '')),
+            trim((string)($input['horario_funcionamento'] ?? ''))
+        ]);
+        sendResponse(200, ["success" => true, "msg" => "Configurações do site atualizadas com sucesso!"]);
+    } catch (PDOException $e) {
+        if ($e->getCode() === '42S22') {
+            sendResponse(500, ["error" => "Coluna ausente na tabela site_settings. Execute o schema.sql atualizado no banco de dados."]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao salvar as configurações."]);
+    }
 }
 
 if ($route === '/api/admin/profile/diagnostic' && $method === 'GET') {
@@ -1501,48 +1138,123 @@ if (preg_match('#^/api/profile/([a-zA-Z0-9_-]+)$#', $route, $matches) && $method
 if ($route === '/api/admin/profile' && $method === 'GET') {
     $user_data = validateAuth($jwt_secret);
     checkDbConnection();
-    
-    $stmt = $pdo->prepare("SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1");
-    $stmt->execute([$user_data['id']]);
-    $res = $stmt->fetch();
-    if (!$res) {
-        sendResponse(404, ["error" => "Usuário não encontrado."]);
+    $userId = isset($user_data['id']) ? intval($user_data['id']) : 0;
+    if ($userId <= 0) {
+        sendResponse(401, ["error" => "Sessão inválida. Faça login novamente."]);
     }
-    sendResponse(200, $res);
+
+    try {
+        $stmt = $pdo->prepare("SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1");
+        $stmt->execute([$userId]);
+        $res = $stmt->fetch();
+        if (!$res) {
+            sendResponse(404, ["error" => "Usuário não encontrado no banco de dados."]);
+        }
+        sendResponse(200, $res);
+    } catch (PDOException $e) {
+        sendResponse(500, ["error" => "Erro de banco de dados ao carregar perfil."]);
+    }
 }
 
 if ($route === '/api/admin/profile' && $method === 'POST') {
     $user_data = validateAuth($jwt_secret);
     checkDbConnection();
-    $input = json_decode(file_get_contents('php://input'), true);
+    $userId = isset($user_data['id']) ? intval($user_data['id']) : 0;
+    if ($userId <= 0) {
+        sendResponse(401, ["error" => "Sessão inválida. Faça login novamente."]);
+    }
+
+    $rawBody = file_get_contents('php://input');
+    if ($rawBody === false || trim($rawBody) === '') {
+        sendResponse(413, ["error" => "Corpo da requisição vazio ou excedeu o limite do servidor (post_max_size). Reduza o tamanho das imagens e tente novamente."]);
+    }
+
+    $input = json_decode($rawBody, true);
     if (!is_array($input)) {
-        sendResponse(400, ["error" => "Dados inválidos."]);
+        sendResponse(400, ["error" => "Dados JSON inválidos ao atualizar perfil."]);
     }
-    
-    $fields = ["nome = ?", "avatar = ?", "capa = ?", "telefone = ?", "bio = ?", "especialidade = ?", "instagram = ?", "linkedin = ?"];
-    $params = [
-        $input['nome'] ?? '', 
-        $input['avatar'] ?? '', 
-        $input['capa'] ?? '', 
-        $input['telefone'] ?? '', 
-        $input['bio'] ?? '', 
-        $input['especialidade'] ?? '', 
-        $input['instagram'] ?? '', 
-        $input['linkedin'] ?? ''
-    ];
-    
-    if (!empty($input['password'])) {
-        $fields[] = "senha_hash = ?";
-        $params[] = password_hash((string)$input['password'], PASSWORD_BCRYPT);
+
+    try {
+        $oldStmt = $pdo->prepare("SELECT id, nome, especialidade FROM usuarios WHERE id = ? LIMIT 1");
+        $oldStmt->execute([$userId]);
+        $oldRow = $oldStmt->fetch();
+        if (!$oldRow) {
+            sendResponse(404, ["error" => "Perfil não encontrado no banco de dados."]);
+        }
+        $oldName = trim((string)($oldRow['nome'] ?? ''));
+        $oldCargo = trim((string)($oldRow['especialidade'] ?? ''));
+
+        if (array_key_exists('nome', $input) && trim((string)($input['nome'] ?? '')) === '') {
+            sendResponse(400, ["error" => "O nome completo é obrigatório."]);
+        }
+
+        $allowedFields = ['nome', 'avatar', 'capa', 'telefone', 'bio', 'especialidade', 'instagram', 'linkedin'];
+        $fields = [];
+        $params = [];
+
+        foreach ($allowedFields as $field) {
+            if (array_key_exists($field, $input)) {
+                $val = $input[$field] === null ? '' : trim((string)$input[$field]);
+                if (($field === 'avatar' || $field === 'capa') && $val !== '') {
+                    $isValidImg = (bool)preg_match('#^(data:image/(jpeg|jpg|png|webp|gif);base64,|https?://|/uploads/)#i', $val);
+                    if (!$isValidImg) {
+                        sendResponse(400, ["error" => "URL ou formato de imagem inválido para o campo {$field}."]);
+                    }
+                }
+                $fields[] = "`{$field}` = ?";
+                $params[] = $val;
+            }
+        }
+
+        if (isset($input['password']) && is_string($input['password']) && $input['password'] !== '') {
+            if (strlen($input['password']) < 6) {
+                sendResponse(400, ["error" => "A nova senha deve ter pelo menos 6 caracteres."]);
+            }
+            $fields[] = "`senha_hash` = ?";
+            $params[] = password_hash($input['password'], PASSWORD_BCRYPT);
+        }
+
+        if (empty($fields)) {
+            sendResponse(400, ["error" => "Nenhum campo para atualizar."]);
+        }
+
+        $params[] = $userId;
+        $sql = "UPDATE usuarios SET " . implode(", ", $fields) . " WHERE id = ?";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+
+        // Sincroniza autor_nome / autor_cargo apenas com os valores reais anteriores do banco
+        $nextName = array_key_exists('nome', $input) ? trim((string)($input['nome'] ?? '')) : $oldName;
+        $nextCargo = array_key_exists('especialidade', $input) ? trim((string)($input['especialidade'] ?? '')) : $oldCargo;
+
+        if ($nextName !== '' && $oldName !== '' && $nextName !== $oldName) {
+            $pdo->prepare("UPDATE produtos SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
+            $pdo->prepare("UPDATE blog_posts SET autor_nome = ? WHERE autor_nome = ?")->execute([$nextName, $oldName]);
+        }
+        if ($nextCargo !== '' && $oldCargo !== '' && $nextCargo !== $oldCargo) {
+            $pdo->prepare("UPDATE produtos SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
+            $pdo->prepare("UPDATE blog_posts SET autor_cargo = ? WHERE autor_cargo = ?")->execute([$nextCargo, $oldCargo]);
+        }
+
+        $refetch = $pdo->prepare("SELECT id, nome, usuario, avatar, capa, telefone, nivel, bio, especialidade, instagram, linkedin FROM usuarios WHERE id = ? LIMIT 1");
+        $refetch->execute([$userId]);
+        $updatedProfile = $refetch->fetch();
+
+        sendResponse(200, [
+            "success" => true,
+            "msg" => "Perfil atualizado com sucesso!",
+            "profile" => $updatedProfile ?: null
+        ]);
+    } catch (PDOException $e) {
+        $sqlState = $e->getCode();
+        if ($sqlState === '22001') {
+            sendResponse(413, ["error" => "A imagem enviada é muito grande para a coluna do banco de dados. Altere avatar/capa para LONGTEXT ou reduza a imagem."]);
+        }
+        if ($sqlState === '42S22') {
+            sendResponse(500, ["error" => "Coluna ausente na tabela usuarios. Execute o schema.sql atualizado no banco de dados."]);
+        }
+        sendResponse(500, ["error" => "Erro de banco de dados ao salvar o perfil."]);
     }
-    
-    $params[] = $user_data['id'];
-    $sql = "UPDATE usuarios SET " . implode(", ", $fields) . " WHERE id = ?";
-    
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    
-    sendResponse(200, ["success" => true, "msg" => "Perfil atualizado com sucesso!"]);
 }
 
 // -------------------------------------------------------------------------

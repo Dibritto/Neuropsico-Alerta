@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { BLOG_POSTS, BlogPost } from '../data/blog';
+import type { BlogPost } from '../data/blog';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
 
 const CATEGORIES = ['Todas', 'TDAH', 'Dislexia', 'Dicas para Pais', 'Desenvolvimento Cognitivo', 'Autismo'];
@@ -16,7 +16,9 @@ export default function BlogPage() {
   const navigate = useNavigate();
   const [message, setMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [posts, setPosts] = useState<BlogPost[]>(BLOG_POSTS);
+  const [posts, setPosts] = useState<BlogPost[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Estados da Newsletter
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -70,58 +72,40 @@ export default function BlogPage() {
 
   useEffect(() => {
     async function fetchBlogPosts() {
-      // 1. Carregar do localStorage primeiro para carregamento instantâneo de artigos editados/novos
-      const savedBlog = localStorage.getItem('neuro_blog');
-      if (savedBlog) {
-        try {
-          const parsed = JSON.parse(savedBlog);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mapped = parsed.map((item: any) => ({
-              id: item.id.toString(),
-              titulo: item.titulo,
-              slug: item.slug,
-              categoria: item.categoria,
-              data_publicacao: item.data_publicacao,
-              tempo_leitura: item.tempo_leitura,
-              imagem: item.imagem,
-              resumo: item.resumo,
-              autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga'
-            }));
-            setPosts(mapped);
-          }
-        } catch (e) {
-          console.warn("Erro ao carregar blog do localStorage:", e);
-        }
-      }
-
-      // 2. Paridade em segundo plano com MySQL remoto se online
+      setIsLoading(true);
+      setLoadError(null);
       try {
-        const res = await fetch('/api/blog');
-        if (res.ok) {
-          const text = await res.text();
-          if (text.trim().startsWith('[')) {
-            const data = JSON.parse(text);
-            if (Array.isArray(data) && data.length > 0) {
-              localStorage.setItem('neuro_blog', JSON.stringify(data));
-              const mapped = data.map((item: any) => ({
-                id: item.id.toString(),
-                titulo: item.titulo,
-                slug: item.slug,
-                categoria: item.categoria,
-                data_publicacao: item.data_publicacao,
-                tempo_leitura: item.tempo_leitura,
-                imagem: item.imagem,
-                resumo: item.resumo,
-                autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga'
-              }));
-              setPosts(mapped);
-            }
-          }
+        const res = await fetch('/api/blog', { cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
         }
-      } catch (err) {
-        console.warn('Falha remota ao carregar artigos, usando cache:', err);
+        const text = await res.text();
+        if (!text.trim().startsWith('[')) {
+          throw new Error('Resposta inválida da API.');
+        }
+        const data = JSON.parse(text);
+        if (Array.isArray(data)) {
+          const mapped: BlogPost[] = data.map((item: any) => ({
+            id: item.id.toString(),
+            titulo: item.titulo || '',
+            slug: item.slug || '',
+            categoria: item.categoria || '',
+            data_publicacao: item.data_publicacao || '',
+            tempo_leitura: item.tempo_leitura || '',
+            imagem: item.imagem || '',
+            resumo: item.resumo || '',
+            autor_nome: item.autor_nome || '',
+            autor_cargo: item.autor_cargo || ''
+          }));
+          setPosts(mapped);
+        } else {
+          setPosts([]);
+        }
+      } catch {
+        setPosts([]);
+        setLoadError('Não foi possível carregar os artigos do banco de dados no momento.');
+      } finally {
+        setIsLoading(false);
       }
     }
     fetchBlogPosts();
@@ -235,15 +219,17 @@ export default function BlogPage() {
                         {article.resumo}
                       </p>
                       
-                      <div 
-                        className="flex items-center gap-3 mb-6 hover:bg-cyan-50 p-2 rounded-xl transition-colors cursor-pointer group/author"
-                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/perfil/admin'; }}
-                      >
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-xs shadow-sm group-hover/author:scale-110 transition-transform">
-                          {article.autor_nome?.charAt(0) || 'M'}
+                      {article.autor_nome && (
+                        <div 
+                          className="flex items-center gap-3 mb-6 hover:bg-cyan-50 p-2 rounded-xl transition-colors cursor-pointer group/author"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/perfil/admin'; }}
+                        >
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-white font-bold text-xs shadow-sm group-hover/author:scale-110 transition-transform">
+                            {article.autor_nome.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="text-xs font-medium text-slate-500 group-hover/author:text-cyan-700 transition-colors">{article.autor_nome}</span>
                         </div>
-                        <span className="text-xs font-medium text-slate-500 group-hover/author:text-cyan-700 transition-colors">{article.autor_nome || 'Dra. Marina Silva'}</span>
-                      </div>
+                      )}
                       
                       <div className="mt-auto pt-6 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm text-slate-500 font-medium">
                         <div className="flex items-center gap-2">
@@ -259,7 +245,7 @@ export default function BlogPage() {
                   </Link>
                 )) : (
                   <div className="col-span-1 sm:col-span-2 py-12 text-center text-slate-500">
-                    Nenhum artigo encontrado.
+                    {isLoading ? 'Carregando artigos do banco de dados...' : loadError || 'Nenhum artigo encontrado.'}
                   </div>
                 )}
               </div>

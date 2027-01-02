@@ -75,41 +75,45 @@ export default function PublicProfilePage() {
             <div className="px-8 sm:px-16 pb-16 relative">
               {/* Avatar */}
               <div className="flex flex-col sm:flex-row gap-6 sm:gap-10 -mt-20 sm:-mt-24 mb-10 relative z-10">
-                <div className="w-32 h-32 sm:w-48 sm:h-48 rounded-full border-4 sm:border-8 border-white bg-white shadow-lg overflow-hidden flex-shrink-0 mx-auto sm:mx-0">
-                  <img 
-                    src={profile.avatar || 'https://images.unsplash.com/photo-1594608661623-aa0bd3a69d98?q=80&w=300'} 
-                    alt={profile.nome} 
-                    className="w-full h-full object-cover"
-                  />
+                <div className="w-32 h-32 sm:w-48 sm:h-48 rounded-full border-4 sm:border-8 border-white bg-gradient-to-br from-cyan-500 to-emerald-400 shadow-lg overflow-hidden flex-shrink-0 mx-auto sm:mx-0 flex items-center justify-center text-white text-4xl sm:text-6xl font-bold">
+                  {profile.avatar ? (
+                    <img
+                      src={profile.avatar}
+                      alt={profile.nome || 'Profissional'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{(profile.nome || 'A').charAt(0).toUpperCase()}</span>
+                  )}
                 </div>
-                
+
                 <div className="pt-2 sm:pt-28 text-center sm:text-left flex-grow">
                   <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 mb-2">{profile.nome}</h1>
-                  <p className="text-lg text-cyan-600 font-medium flex items-center justify-center sm:justify-start gap-2">
-                    <Award className="w-5 h-5" />
-                    {profile.especialidade || 'Neuropsicopedagoga'}
-                  </p>
+                  {profile.especialidade && (
+                    <p className="text-lg text-cyan-600 font-medium flex items-center justify-center sm:justify-start gap-2">
+                      <Award className="w-5 h-5" />
+                      {profile.especialidade}
+                    </p>
+                  )}
                 </div>
               </div>
-              
+
               {/* Content Grid */}
               <div className="grid md:grid-cols-3 gap-12">
                 <div className="md:col-span-2 space-y-10">
-                  <section>
-                    <h2 className="text-2xl font-bold text-slate-800 mb-6 flex items-center gap-3">
-                      <BookOpen className="w-6 h-6 text-cyan-500" />
-                      Sobre o Profissional
-                    </h2>
-                    <div className="prose prose-slate prose-lg max-w-none text-slate-600 leading-relaxed">
-                      {profile.bio ? (
-                        profile.bio.split('\n').map((paragraph: string, idx: number) => (
+                  {profile.bio && (
+                    <section>
+                      <h2 className="text-2xl font-bold text-slate-800 mb-6 flex items-center gap-3">
+                        <BookOpen className="w-6 h-6 text-cyan-500" />
+                        Sobre o Profissional
+                      </h2>
+                      <div className="prose prose-slate prose-lg max-w-none text-slate-600 leading-relaxed">
+                        {profile.bio.split('\n').map((paragraph: string, idx: number) => (
                           <p key={idx}>{paragraph}</p>
-                        ))
-                      ) : (
-                        <p>Especialista dedicada ao desenvolvimento cognitivo, emocional e de aprendizagem, com foco em atendimento personalizado e estratégias baseadas em evidências científicas.</p>
-                      )}
-                    </div>
-                  </section>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                 </div>
                 
                 <div className="space-y-8">

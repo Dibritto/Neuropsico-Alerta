@@ -97,9 +97,7 @@ CREATE TABLE IF NOT EXISTS `site_settings` (
   `endereco` TEXT DEFAULT NULL,
   `instagram` VARCHAR(150) DEFAULT NULL,
   `facebook` VARCHAR(150) DEFAULT NULL,
-  `horario_funcionamento` VARCHAR(255) DEFAULT 'Segunda a Sexta: 08:00 às 18:00',
+  `horario_funcionamento` VARCHAR(255) DEFAULT NULL,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO `site_settings` (`id`, `titulo_site`, `nome_clinica`, `nome_responsavel`)
-VALUES (1, 'NeuropsicoAlerta - Portal Clínico', 'Clínica NeuropsicoAlerta', 'Dra. Andreia Britto');

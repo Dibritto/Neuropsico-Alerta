@@ -4,71 +4,43 @@ import { Link, useParams, Navigate } from 'react-router-dom';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/seo/SEO';
-import { BLOG_POSTS, BlogPost } from '../data/blog';
+import type { BlogPost } from '../data/blog';
 import { useSiteSettings } from '../contexts/SiteSettingsContext';
 
 export default function BlogPostPage() {
   const { slug } = useParams();
   const { siteSettings } = useSiteSettings();
-  const [posts, setPosts] = useState<BlogPost[]>(BLOG_POSTS);
+  const [posts, setPosts] = useState<BlogPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     async function fetchBlogPosts() {
-      // 1. Carregar do localStorage primeiro para carregamento instantâneo de artigos novos/editados
-      const savedBlog = localStorage.getItem('neuro_blog');
-      if (savedBlog) {
-        try {
-          const parsed = JSON.parse(savedBlog);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mapped = parsed.map((item: any) => ({
-              id: item.id.toString(),
-              titulo: item.titulo,
-              slug: item.slug,
-              categoria: item.categoria,
-              data_publicacao: item.data_publicacao,
-              tempo_leitura: item.tempo_leitura,
-              imagem: item.imagem,
-              resumo: item.resumo,
-              autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
-              conteudo: item.conteudo
-            }));
-            setPosts(mapped);
-          }
-        } catch (e) {
-          console.warn("Erro ao ler localStorage do blog em detalhes:", e);
-        }
-      }
-
-      // 2. Paridade em segundo plano com MySQL remoto se online
       try {
-        const res = await fetch('/api/blog');
+        const res = await fetch('/api/blog', { cache: 'no-store' });
         if (res.ok) {
           const text = await res.text();
           if (text.trim().startsWith('[')) {
             const data = JSON.parse(text);
-            if (Array.isArray(data) && data.length > 0) {
-              localStorage.setItem('neuro_blog', JSON.stringify(data));
-              const mapped = data.map((item: any) => ({
+            if (Array.isArray(data)) {
+              const mapped: BlogPost[] = data.map((item: any) => ({
                 id: item.id.toString(),
-                titulo: item.titulo,
-                slug: item.slug,
-                categoria: item.categoria,
-                data_publicacao: item.data_publicacao,
-                tempo_leitura: item.tempo_leitura,
-                imagem: item.imagem,
-                resumo: item.resumo,
-                autor_nome: item.autor_nome || 'Dra. Marina Silva',
-              autor_cargo: item.autor_cargo || 'Neuropsicopedagoga',
-                conteudo: item.conteudo
+                titulo: item.titulo || '',
+                slug: item.slug || '',
+                categoria: item.categoria || '',
+                data_publicacao: item.data_publicacao || '',
+                tempo_leitura: item.tempo_leitura || '',
+                imagem: item.imagem || '',
+                resumo: item.resumo || '',
+                autor_nome: item.autor_nome || '',
+                autor_cargo: item.autor_cargo || '',
+                conteudo: item.conteudo || ''
               }));
               setPosts(mapped);
             }
           }
         }
       } catch (err) {
-        console.warn('Falha remota ao obter posts, usando cache:', err);
+        console.warn('Falha ao obter artigos do banco:', err);
       } finally {
         setIsLoading(false);
       }
